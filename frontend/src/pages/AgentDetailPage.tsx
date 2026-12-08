@@ -229,6 +229,7 @@ export default function AgentDetailPage() {
               <strong className="text-[11px] text-muted">当前绑定</strong>
               <div className="text-lg font-semibold text-ink">{currentModel ? `${currentModel.provider} ${currentModel.name}` : '未绑定'}</div>
               <div className="text-xs text-ink600">temperature {temperature} · max_tokens {maxTokens} · top_p {topP}</div>
+              <div className="text-xs text-ink600">Embedding：{currentModel?.embedding_model || '未配置'}</div>
               <div className="flex flex-wrap gap-1.5"><StatusPill status={currentModel?.status ?? 'inactive'} /><span className="pill pill-info">{currentModel?.api_key_masked ?? '—'}</span></div>
             </div>
           </div>

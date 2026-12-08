@@ -15,6 +15,7 @@ from app.database import get_db
 from app.errors import APIError
 from app.events import EventBus
 from app.models import (
+    AgentModelBinding,
     LongTermMemory,
     Agent,
     ExecutionTrace,
@@ -290,6 +291,9 @@ async def send_message(
         raise APIError("VALIDATION_ERROR", "会话已关闭，不能继续发送消息", 422)
     if session.agent.status != "active":
         raise APIError("VALIDATION_ERROR", "Agent 当前不可用", 422)
+    model_binding = db.scalar(select(AgentModelBinding).where(AgentModelBinding.agent_id == session.agent_id))
+    if model_binding is None or model_binding.model is None:
+        raise APIError("VALIDATION_ERROR", "Agent 未绑定模型，请先在 Agent 详情的模型 Tab 完成配置", 422)
 
     user_message = Message(
         session_id=session.id,

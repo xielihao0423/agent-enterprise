@@ -28,10 +28,10 @@ def write_skill(root: Path, name: str, *, content: str | None = None, descriptio
     )
 
 
-def test_preset_skills_are_seeded(client: TestClient, admin_headers):
+def test_legacy_preset_skills_are_removed(client: TestClient, admin_headers):
     response = client.get("/api/skills", headers=admin_headers)
     assert response.status_code == 200
-    assert any(skill["is_preset"] for skill in response.json()["items"])
+    assert not any(skill["is_preset"] for skill in response.json()["items"])
 
 
 def test_create_platform_skill(client: TestClient, admin_headers):
@@ -49,11 +49,6 @@ def test_update_skill_version_hint(client: TestClient, admin_headers):
 def test_delete_platform_skill(client: TestClient, admin_headers):
     skill = client.post("/api/skills", headers=admin_headers, json={"name": "删除技能"}).json()
     assert client.delete(f"/api/skills/{skill['id']}", headers=admin_headers).status_code == 204
-
-
-def test_preset_skill_cannot_be_deleted(client: TestClient, admin_headers):
-    skill = next(item for item in client.get("/api/skills", headers=admin_headers).json()["items"] if item["is_preset"])
-    assert client.delete(f"/api/skills/{skill['id']}", headers=admin_headers).status_code == 403
 
 
 def test_scan_ordered_roots_and_deduplicate_by_name(client: TestClient, admin_headers):
@@ -115,6 +110,48 @@ def test_agent_skill_bindings_replace_old_set(client: TestClient, admin_headers)
     assert response.status_code == 200
     response = client.put(f"/api/agents/{agent['id']}/skill-bindings", headers=admin_headers, json={"skill_ids": []})
     assert response.json() == []
+
+
+def test_upload_skill_markdown_requires_approval(client: TestClient, admin_headers):
+    files = {"file": ("my-upload.md", b"---\nname: my-upload\ndescription: uploaded skill\nversion: 1.0.0\n---\n# my-upload\n", "text/markdown")}
+    response = client.post("/api/skills/upload", headers=admin_headers, files=files)
+    assert response.status_code == 201
+    body = response.json()
+    assert body["source_type"] == "uploaded"
+    assert body["status"] == "pending"
+    assert body["requires_approval"] is True
+
+
+def test_upload_skill_zip_and_approve(client: TestClient, admin_headers):
+    import io
+    import zipfile
+
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        archive.writestr("zip-skill/SKILL.md", "---\nname: zip-skill\ndescription: zip uploaded skill\nversion: 2.0.0\n---\n# zip-skill\n")
+        archive.writestr("zip-skill/helper.md", "# helper\n")
+    files = {"file": ("zip-skill.zip", buffer.getvalue(), "application/zip")}
+    response = client.post("/api/skills/upload", headers=admin_headers, files=files)
+    assert response.status_code == 201
+    skill = response.json()
+    assert skill["name"] == "zip-skill"
+    detail = client.get(f"/api/skills/{skill['id']}", headers=admin_headers).json()
+    assert {item["path"] for item in detail["files"]} == {"SKILL.md", "helper.md"}
+    approved = client.post(f"/api/skills/{skill['id']}/approve", headers=admin_headers).json()
+    assert approved["status"] == "enabled"
+
+
+def test_upload_skill_rejects_invalid_zip(client: TestClient, admin_headers):
+    import io
+    import zipfile
+
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        archive.writestr("one/SKILL.md", "# one\n")
+        archive.writestr("two/SKILL.md", "# two\n")
+    response = client.post("/api/skills/upload", headers=admin_headers, files={"file": ("bad.zip", buffer.getvalue(), "application/zip")})
+    assert response.status_code == 422
+    assert response.json()["error"]["message"] == "ZIP 包必须且只能包含一个 SKILL.md"
 
 
 def test_skillhub_not_configured_is_explicit(client: TestClient, admin_headers):

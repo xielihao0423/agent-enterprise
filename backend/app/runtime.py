@@ -101,13 +101,13 @@ class VeadkRuntime:
         try:
             from veadk import Agent, Runner
         except Exception as exc:  # dependency or import errors are explicit
-            raise APIError("RUNTIME_ERROR", "veadk 运行时不可用", 500, str(exc)) from exc
+            raise APIError("RUNTIME_ERROR", "veadk 运行时不可用，请安装 veadk-python==1.1.28 并重启服务", 500, type(exc).__name__) from exc
 
         if request.interrupt_event is not None and request.interrupt_event.is_set():
             raise RuntimeInterrupted()
 
         agent_kwargs: dict[str, Any] = {
-            "name": f"agent-{request.agent_id}",
+            "name": f"agent_{request.agent_id}",
             "instruction": request.instruction,
         }
         if request.model_name:

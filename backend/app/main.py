@@ -16,7 +16,7 @@ from app.feishu_long_connection import FeishuLongConnectionManager
 from app.models import FeishuBot, RequestLog
 from app.routers import api_routers
 from app.runtime import VeadkRuntime
-from app.services import seed_initial_users, seed_preset_skills
+from app.services import cleanup_legacy_preset_skills, seed_initial_users
 
 app = FastAPI(
     title="agent-ent API",
@@ -43,7 +43,7 @@ def startup() -> None:
     factory = get_session_factory()
     with factory() as db:
         seed_initial_users(db, settings)
-        seed_preset_skills(db)
+        cleanup_legacy_preset_skills(db)
     app.state.event_bus = EventBus()
     app.state.runtime = VeadkRuntime(settings)
     app.state.feishu_long_connections = FeishuLongConnectionManager(app.state.event_bus)

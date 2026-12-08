@@ -1,8 +1,11 @@
+import io
+import uuid
+import zipfile
 from pathlib import Path
 from typing import Any
 
 import httpx
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, File, UploadFile
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
@@ -122,6 +125,11 @@ def _expanded_roots(settings: Settings) -> list[Path]:
 
 
 def _source_info(path: Path, settings: Settings) -> tuple[str, str]:
+    upload_root = Path(settings.upload_dir).expanduser().resolve() / "skills"
+    try:
+        return str(upload_root), str(path.parent.relative_to(upload_root))
+    except ValueError:
+        pass
     for root in _expanded_roots(settings):
         try:
             relative = path.parent.relative_to(root)
@@ -263,6 +271,82 @@ def scan_local_skills(
     )
 
 
+@router.post("/upload", response_model=SkillResponse, status_code=201)
+async def upload_skill(
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    user: User = Depends(require_admin),
+    settings: Settings = Depends(get_settings),
+):
+    """Upload a SKILL.md file or a ZIP package containing exactly one SKILL.md."""
+    filename = Path(file.filename or "SKILL.md").name
+    suffix = Path(filename).suffix.lower()
+    if suffix not in {".md", ".zip"}:
+        raise APIError("VALIDATION_ERROR", "仅支持上传 SKILL.md 或包含 SKILL.md 的 ZIP 包", 422)
+
+    data = await file.read()
+    if not data:
+        raise APIError("VALIDATION_ERROR", "上传文件为空", 422)
+    if len(data) > 10 * 1024 * 1024:
+        raise APIError("VALIDATION_ERROR", "上传文件不能超过 10MB", 422)
+
+    root = Path(settings.upload_dir).expanduser().resolve() / "skills" / uuid.uuid4().hex
+    root.mkdir(parents=True, exist_ok=True)
+
+    if suffix == ".md":
+        skill_md_path = root / "SKILL.md"
+        skill_md_path.write_bytes(data)
+    else:
+        try:
+            archive = zipfile.ZipFile(io.BytesIO(data))
+            infos = [info for info in archive.infolist() if not info.is_dir()]
+            if len(infos) > 500 or sum(info.file_size for info in infos) > 50 * 1024 * 1024:
+                raise APIError("VALIDATION_ERROR", "ZIP 包文件数量或解压后大小超限", 422)
+            entries = [Path(info.filename) for info in infos]
+            if any(entry.is_absolute() or ".." in entry.parts for entry in entries):
+                raise APIError("VALIDATION_ERROR", "ZIP 包包含非法路径", 422)
+            skill_md_entries = [entry for entry in entries if entry.name == "SKILL.md"]
+            if len(skill_md_entries) != 1:
+                raise APIError("VALIDATION_ERROR", "ZIP 包必须且只能包含一个 SKILL.md", 422)
+            for info, entry in zip(infos, entries, strict=True):
+                destination = root / entry
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                destination.write_bytes(archive.read(info))
+            skill_md_path = root / skill_md_entries[0]
+        except APIError:
+            raise
+        except Exception as exc:
+            raise APIError("VALIDATION_ERROR", "ZIP 包解析失败", 422, type(exc).__name__) from exc
+
+    content = skill_md_path.read_text(encoding="utf-8", errors="replace")
+    metadata, _body = _parse_skill_markdown(content)
+    name, description, version = _skill_identity(skill_md_path, content, metadata)
+    fallback_name = filename.removesuffix(suffix) or "uploaded-skill"
+    if not str(metadata.get("name") or "").strip():
+        name = fallback_name
+
+    existing = db.scalar(select(Skill).where(Skill.name == name))
+    if existing is not None and existing.source_type not in {"uploaded", "local"}:
+        raise APIError("VALIDATION_ERROR", f"已存在同名 Skill：{name}", 422)
+    if existing is None:
+        existing = Skill(name=name, source_type="uploaded")
+        db.add(existing)
+
+    existing.description = description
+    existing.version = version
+    existing.latest_version = version
+    existing.source_type = "uploaded"
+    existing.status = "pending"
+    existing.requires_approval = True
+    existing.install_url = ""
+    existing.file_path = str(skill_md_path)
+    existing.content = content
+    db.flush()
+    record_audit(db, user.username, "upload_skill", "skill", existing.id, {"name": name, "filename": filename})
+    db.commit()
+    return serialize_skill(existing, settings)
+
+
 @router.get("/{skill_id}", response_model=SkillDetailResponse)
 def get_skill(
     skill_id: int,
@@ -305,7 +389,7 @@ def create_skill(
     if payload.source_type == "preset":
         raise APIError("FORBIDDEN", "预置 Skill 只能由系统初始化", 403)
     skill = Skill(**payload.model_dump())
-    if skill.source_type == "external":
+    if skill.source_type in {"external", "uploaded"}:
         skill.status = "pending"
         skill.requires_approval = True
     db.add(skill)

@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from app.config import Settings, get_settings
 from app.database import get_db
 from app.errors import APIError
-from app.models import ModelConfig, User
+from app.models import AgentModelBinding, KnowledgeBase, ModelConfig, User
 from app.schemas import (
     ModelConfigCreate,
     ModelConfigResponse,
@@ -107,6 +107,8 @@ def update_model(
     api_key = values.pop("api_key", None)
     if api_key:
         model.api_key_encrypted = encrypt_secret(api_key, settings.encryption_key)
+    if not model.embedding_model and "embedding_model" not in values:
+        raise APIError("VALIDATION_ERROR", "Embedding 模型为必填，请独立配置", 422)
     for field, value in values.items():
         setattr(model, field, value)
     record_audit(db, user.username, "update", "model", model.id, {"fields": list(values)})
@@ -117,7 +119,25 @@ def update_model(
 @router.delete("/{model_id}", status_code=204)
 def delete_model(model_id: int, db: Session = Depends(get_db), user: User = Depends(require_admin)):
     model = get_object_or_404(db, ModelConfig, model_id)
-    record_audit(db, user.username, "delete", "model", model_id, {})
+    agent_bindings = db.scalars(select(AgentModelBinding).where(AgentModelBinding.model_id == model_id)).all()
+    if agent_bindings:
+        agents = [binding.agent.name for binding in agent_bindings if binding.agent is not None]
+        raise APIError(
+            "VALIDATION_ERROR",
+            "模型已被 Agent 绑定，无法删除",
+            422,
+            f"关联 Agent：{', '.join(agents)}；请先解绑或更换模型",
+        )
+    knowledge_bases = db.scalars(select(KnowledgeBase).where(KnowledgeBase.embedding_model_id == model_id)).all()
+    if knowledge_bases:
+        names = [item.name for item in knowledge_bases]
+        raise APIError(
+            "VALIDATION_ERROR",
+            "模型已被知识库 Embedding 配置引用，无法删除",
+            422,
+            f"关联知识库：{', '.join(names)}；请先更换 Embedding 模型",
+        )
+    record_audit(db, user.username, "delete", "model", model_id, {"name": model.name})
     db.delete(model)
     db.commit()
 
@@ -158,7 +178,7 @@ def test_embedding(
         response = httpx.post(
             _embedding_endpoint(model),
             headers={"Authorization": f"Bearer {api_key}"},
-            json={"model": model.embedding_model or model.model_name, "input": ["ping"]},
+            json={"model": model.embedding_model, "input": ["ping"]},
             timeout=settings.request_timeout_seconds,
         )
         latency = int((time.perf_counter() - started) * 1000)

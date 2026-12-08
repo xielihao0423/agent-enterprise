@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FolderSearch, LibraryBig, RefreshCw } from 'lucide-react';
 import { api } from '../lib/api';
 import type { Page, Skill, SkillDetail, SkillScan } from '../types';
@@ -13,7 +13,10 @@ export default function SkillsPage() {
   const [scanning, setScanning] = useState(false);
   const [busyId, setBusyId] = useState<number | null>(null);
   const [detail, setDetail] = useState<SkillDetail | null>(null);
+  const [uploadOpen, setUploadOpen] = useState(false);
+  const [uploading, setUploading] = useState(false);
   const [error, setError] = useState('');
+  const uploadRef = useRef<HTMLInputElement | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -53,6 +56,25 @@ export default function SkillsPage() {
     finally { setBusyId(null); }
   }
 
+  async function upload(event: React.ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    setUploading(true);
+    setError('');
+    try {
+      const form = new FormData();
+      form.append('file', file);
+      await api('/api/skills/upload', { method: 'POST', body: form });
+      setUploadOpen(false);
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '上传失败');
+    } finally {
+      setUploading(false);
+      if (uploadRef.current) uploadRef.current.value = '';
+    }
+  }
+
   async function openDetail(id: number) {
     setBusyId(id);
     try { setDetail(await api<SkillDetail>(`/api/skills/${id}`)); }
@@ -66,7 +88,10 @@ export default function SkillsPage() {
         eyebrow="构建 / Skill"
         title="Skill 库"
         description="统一扫描、审批与查看平台内可用的 Skill。"
-        actions={<button className="app-primary" disabled={scanning} onClick={() => void rescan()}>{scanning ? '扫描中…' : '重新扫描'}</button>}
+        actions={<>
+          <button className="app-ghost" onClick={() => setUploadOpen(true)}>上传 Skill</button>
+          <button className="app-primary" disabled={scanning} onClick={() => void rescan()}>{scanning ? '扫描中…' : '重新扫描'}</button>
+        </>}
       />
 
       <Card className="mb-4">
@@ -138,6 +163,27 @@ export default function SkillsPage() {
           </div>
         ) : skills.length ? <div className="p-4"><Empty title="没有匹配的 Skill" description="请调整搜索关键词或来源目录筛选条件。" /></div> : <div className="p-4"><Empty title="暂无 Skill" description="当前目录中没有发现可用 Skill。" action={<button className="app-primary" disabled={scanning} onClick={() => void rescan()}><RefreshCw size={14} /> 重新扫描</button>} /></div>}
       </Card>
+
+      {uploadOpen ? (
+        <Modal
+          title="上传 Skill"
+          subtitle="支持上传 SKILL.md 或包含一个 SKILL.md 的 ZIP 包；上传后进入待审批状态。"
+          onClose={() => setUploadOpen(false)}
+          width="max-w-xl"
+          footer={<>
+            <button className="app-ghost" onClick={() => setUploadOpen(false)}>取消</button>
+            <button className="app-primary" disabled={uploading} onClick={() => uploadRef.current?.click()}>{uploading ? '上传中…' : '选择文件并上传'}</button>
+          </>}
+        >
+          <div className="grid gap-3">
+            <div className="rounded-card border border-dashed border-line bg-canvas p-4 text-center text-xs text-muted">
+              支持格式：SKILL.md、ZIP<br />ZIP 包必须且只能包含一个 SKILL.md，文件不能超过 10MB。
+            </div>
+            <p className="text-[11px] text-muted">外部与上传 Skill 的正文不会进入 system prompt；审批通过后仅绑定元数据可用。</p>
+            <input ref={uploadRef} className="hidden" type="file" accept=".md,.zip" onChange={(event) => void upload(event)} />
+          </div>
+        </Modal>
+      ) : null}
 
       {detail ? (
         <Modal title={detail.name} subtitle={detail.relative_dir || detail.source_type} onClose={() => setDetail(null)} width="max-w-4xl" footer={<button className="app-primary" onClick={() => setDetail(null)}>关闭</button>}>

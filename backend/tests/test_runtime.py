@@ -95,6 +95,8 @@ def test_veadk_runtime_awaits_runner_and_returns_text(monkeypatch):
     result = VeadkRuntime(get_settings()).generate_reply(_request())
     assert result.content == "hello"
     assert calls["run"]["session_id"] == "2"
+    assert calls["agent"]["name"] == "agent_1"
+    assert calls["agent"]["name"].isidentifier()
 
 
 def test_veadk_runtime_passes_openai_compatible_model(monkeypatch):

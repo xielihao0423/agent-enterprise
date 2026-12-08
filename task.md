@@ -12,7 +12,7 @@
 
 ## 2. 验证
 
-- [x] 2.1 编写 19 个 pytest 测试模块、147 个测试函数。
+- [x] 2.1 编写 19 个 pytest 测试模块、153 个测试函数。
 - [x] 2.2 执行后端 pytest 与 Python 编译验证。
 - [x] 2.3 执行前端 TypeScript 与 Vite 构建验证。
 - [x] 2.4 使用 Python 3.11 解析 `veadk-python==1.1.28` 完整依赖树，修正 FastAPI/Starlette/Uvicorn/cryptography 版本冲突。
@@ -25,3 +25,10 @@
 - [x] 3.4 后端支持多目录有序 Skill 扫描、全局同名去重、目录统计、审批拒绝与详情 API。
 - [x] 3.5 执行后端全量测试、前端 TypeScript/Vite 构建与生产依赖 audit。
 - [x] 3.6 完成真实前后端进程与浏览器运行态检查，并修复 SKILL.md 多行 front matter 解析。
+
+## 4. 联调问题修复
+
+- [x] 4.1 对话发送前校验 Agent 模型绑定，veadk 缺失时返回可操作错误提示；veadk 节点名改为合法 Python identifier，修复 agent-1 报错。
+- [x] 4.2 移除三个历史内置 Skill，并在启动时清理存量预置数据。
+- [x] 4.3 新增 Skill 上传：支持 SKILL.md 与安全 ZIP 包，上传后进入待审批。
+- [x] 4.4 模型删除前检查 Agent 绑定与知识库 Embedding 引用；Embedding 模型改为独立必填；连接测试增加等待状态。

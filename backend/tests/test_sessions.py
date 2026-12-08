@@ -9,6 +9,14 @@ def test_create_session(client: TestClient, admin_headers):
     assert session["status"] == "active"
 
 
+def test_send_message_requires_model_binding(client: TestClient, admin_headers):
+    agent = create_agent(client, admin_headers, "未绑定模型 Agent")
+    session = create_session(client, admin_headers, agent["id"], bind_model=False)
+    response = client.post(f"/api/sessions/{session['id']}/messages", headers=admin_headers, json={"content": "你好"})
+    assert response.status_code == 422
+    assert response.json()["error"]["message"] == "Agent 未绑定模型，请先在 Agent 详情的模型 Tab 完成配置"
+
+
 def test_list_sessions(client: TestClient, admin_headers):
     agent = create_agent(client, admin_headers)
     create_session(client, admin_headers, agent["id"])

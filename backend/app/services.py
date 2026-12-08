@@ -44,18 +44,19 @@ def seed_initial_users(db: Session, settings: Settings) -> None:
         db.commit()
 
 
-def seed_preset_skills(db: Session) -> None:
-    from app.models import Skill
+LEGACY_PRESET_SKILL_NAMES = ("知识库检索", "文档解析", "飞书消息")
 
-    presets = [
-        Skill(name="知识库检索", description="对已绑定的知识库执行混合检索。", version="1.4.0", latest_version="1.4.0", source_type="preset", is_preset=True),
-        Skill(name="文档解析", description="解析 PDF、DOCX、TXT、MD、CSV 文档。", version="2.1.0", latest_version="2.1.0", source_type="preset", is_preset=True),
-        Skill(name="飞书消息", description="发送文本、文件与图片消息。", version="1.0.3", latest_version="1.0.3", source_type="preset", is_preset=True),
-    ]
-    for preset in presets:
-        exists = db.scalar(select(Skill.id).where(Skill.name == preset.name, Skill.is_preset.is_(True)))
-        if not exists:
-            db.add(preset)
+
+def cleanup_legacy_preset_skills(db: Session) -> None:
+    """Remove the three former built-in Skills from fresh and existing databases."""
+    from app.models import AgentSkillBinding, Skill
+
+    skills = db.scalars(
+        select(Skill).where(Skill.is_preset.is_(True), Skill.name.in_(LEGACY_PRESET_SKILL_NAMES))
+    ).all()
+    for skill in skills:
+        db.query(AgentSkillBinding).where(AgentSkillBinding.skill_id == skill.id).delete(synchronize_session=False)
+        db.delete(skill)
     db.commit()
 
 
@@ -203,8 +204,8 @@ def build_instruction(db: Session, agent: Agent) -> str:
         descriptions: list[str] = []
         for binding in bindings:
             skill = binding.skill
-            if skill.source_type == "external":
-                # External skill body and description never enter the system prompt.
+            if skill.source_type in {"external", "uploaded"}:
+                # External and uploaded Skill bodies/descriptions never enter the system prompt.
                 descriptions.append(f"- {skill.name} (version {skill.version}; approved)")
             else:
                 descriptions.append(f"- {skill.name}: {skill.description}")

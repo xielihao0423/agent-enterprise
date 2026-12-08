@@ -23,9 +23,42 @@ def test_update_model_reencrypts_key(client: TestClient, admin_headers):
     assert response.json()["api_key_masked"] != model["api_key_masked"]
 
 
-def test_delete_model(client: TestClient, admin_headers):
+def test_embedding_model_is_required(client: TestClient, admin_headers):
+    response = client.post(
+        "/api/models",
+        headers=admin_headers,
+        json={"provider": "OpenAI", "name": "缺少 Embedding", "model_name": "gpt-test", "api_key": "sk-test-12345678"},
+    )
+    assert response.status_code == 422
+
+
+def test_delete_unbound_model(client: TestClient, admin_headers):
     model = create_model(client, admin_headers, "删除模型")
     assert client.delete(f"/api/models/{model['id']}", headers=admin_headers).status_code == 204
+
+
+def test_delete_model_blocked_by_agent_binding(client: TestClient, admin_headers):
+    from tests.conftest import create_agent, create_session
+    agent = create_agent(client, admin_headers, "绑定删除模型 Agent")
+    session = create_session(client, admin_headers, agent["id"])
+    binding = client.get(f"/api/agents/{agent['id']}/model-binding", headers=admin_headers).json()
+    response = client.delete(f"/api/models/{binding['model_id']}", headers=admin_headers)
+    assert response.status_code == 422
+    assert response.json()["error"]["message"] == "模型已被 Agent 绑定，无法删除"
+    assert "绑定删除模型 Agent" in response.json()["error"]["detail"]
+
+
+def test_delete_model_blocked_by_knowledge_embedding(client: TestClient, admin_headers):
+    model = create_model(client, admin_headers, "知识库 Embedding")
+    kb = client.post(
+        "/api/knowledge-bases",
+        headers=admin_headers,
+        json={"name": "引用模型知识库", "embedding_mode": "api", "embedding_model_id": model["id"]},
+    ).json()
+    response = client.delete(f"/api/models/{model['id']}", headers=admin_headers)
+    assert response.status_code == 422
+    assert response.json()["error"]["message"] == "模型已被知识库 Embedding 配置引用，无法删除"
+    assert kb["name"] in response.json()["error"]["detail"]
 
 
 def test_connection_failure_is_explicit(client: TestClient, admin_headers, monkeypatch):

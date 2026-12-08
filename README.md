@@ -17,7 +17,7 @@ backend/
     schemas.py      # API request/response 契约
     runtime.py      # veadk Agent/Runner 适配器
     routers/        # auth、Agent、模型、Skill、知识库、记忆、飞书、Session、审计
-  tests/            # 19 个测试模块，147 个测试函数
+  tests/            # 19 个测试模块，153 个测试函数
 frontend/
   src/              # React 管理台、对话页、Session 详情、审计页面
 ```
@@ -26,8 +26,8 @@ frontend/
 
 1. **多 Agent 管理**：创建、编辑、启停、软删除、恢复、复制、purge 物理删除。
 2. **角色文件**：`Agent.md`、`USER.md`、`IDENTITY.md`、`SOUL.md`，修改自动版本快照，支持历史回溯。
-3. **模型配置**：ARK/OpenAI、AES-256-GCM 凭据加密、掩码返回、连接与 Embedding 测试、按 Agent 绑定参数。
-4. **Skill 库**：按顺序扫描本机 Skill 目录、全局同名去重、返回每个目录“发现 / 计入”、支持待审批申请的通过 / 拒绝与 SKILL.md 详情查看；外部 Skill 正文不进入 system prompt。
+3. **模型配置**：ARK/OpenAI、AES-256-GCM 凭据加密、掩码返回、连接与 Embedding 测试、按 Agent 绑定参数；Embedding 模型独立必填，删除模型前检查 Agent 绑定与知识库引用，连接测试在等待期间保持按钮状态。
+4. **Skill 库**：按顺序扫描本机 Skill 目录、全局同名去重、返回每个目录“发现 / 计入”；支持上传 SKILL.md 或 ZIP 包并进入待审批，支持审批通过 / 拒绝与详情查看；外部和上传 Skill 正文不进入 system prompt。
 5. **知识库**：PDF/DOCX/TXT/MD/CSV 上传、分块、本地哈希或 API Embedding、混合检索、Top-K/阈值绑定、试检索、重建索引。
 6. **长期记忆**：Agent/用户/会话三级作用域，自动或手动写入，按查询相关性注入，可按作用域清理。
 7. **飞书机器人**：App Secret 加密、1:1 Agent 绑定、Webhook/长连接配置、单聊/群聊会话映射、文本与文件/图片附件。

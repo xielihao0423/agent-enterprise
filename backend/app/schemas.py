@@ -95,7 +95,7 @@ class ModelConfigCreate(BaseModel):
     model_name: str = Field(min_length=1, max_length=200)
     api_key: str = Field(min_length=8)
     base_url: str = ""
-    embedding_model: str = ""
+    embedding_model: str = Field(min_length=1, max_length=200)
 
 
 class ModelConfigUpdate(BaseModel):
@@ -104,7 +104,7 @@ class ModelConfigUpdate(BaseModel):
     model_name: str | None = None
     api_key: str | None = Field(default=None, min_length=8)
     base_url: str | None = None
-    embedding_model: str | None = None
+    embedding_model: str | None = Field(default=None, min_length=1)
 
 
 class ModelConfigResponse(BaseModel):
@@ -148,7 +148,7 @@ class SkillCreate(BaseModel):
     description: str = ""
     version: str = "1.0.0"
     latest_version: str = "1.0.0"
-    source_type: Literal["platform", "preset", "local", "external"] = "platform"
+    source_type: Literal["platform", "preset", "local", "external", "uploaded"] = "platform"
     status: Literal["enabled", "disabled", "pending"] = "enabled"
     is_preset: bool = False
     requires_approval: bool = False
