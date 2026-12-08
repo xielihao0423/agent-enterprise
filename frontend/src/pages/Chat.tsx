@@ -1,138 +1,142 @@
-import { useState, useEffect, useRef } from 'react'
-import api from '../api/client'
-import { Send, Square, Play, Plus } from 'lucide-react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { api } from '../api/client'
+import { useToast } from '../components/Toast'
+import { useSessionStream } from '../hooks/useSessionStream'
+import { Agent, Message, Session, ToolCall } from '../types'
+import MessageBubble from '../components/MessageBubble'
+import { Button, StatusBadge } from '../components/ui'
+import { Send, Square, Play, Plus, Paperclip } from 'lucide-react'
 
 export default function Chat() {
-  const [agents, setAgents] = useState<any[]>([])
-  const [selectedAgent, setSelectedAgent] = useState<number | null>(null)
-  const [sessions, setSessions] = useState<any[]>([])
-  const [selectedSession, setSelectedSession] = useState<number | null>(null)
-  const [messages, setMessages] = useState<any[]>([])
+  const toast = useToast()
+  const [agents, setAgents] = useState<Agent[]>([])
+  const [agentId, setAgentId] = useState<string>('')
+  const [sessions, setSessions] = useState<Session[]>([])
+  const [sessionId, setSessionId] = useState<string | null>(null)
+  const [session, setSession] = useState<Session | null>(null)
+  const [messages, setMessages] = useState<Message[]>([])
+  const [live, setLive] = useState<Record<string, ToolCall[]>>({})
   const [input, setInput] = useState('')
   const [sending, setSending] = useState(false)
-  const msgEndRef = useRef<HTMLDivElement>(null)
+  const [attachments, setAttachments] = useState<Array<{ filename: string; size: number; url: string }>>([])
+  const bottomRef = useRef<HTMLDivElement>(null)
 
-  const fetchAgents = async () => {
-    const res: any = await api.get('/agents?status=active')
-    if (res.code === 0) { setAgents(res.data.items); if (res.data.items.length > 0) setSelectedAgent(res.data.items[0].id) }
-  }
+  const loadSessions = useCallback(async (aid: string) => {
+    const d = await api.get<{ items: Session[] }>(`/agents/${aid}/sessions`); setSessions(d.items)
+  }, [])
+  const loadMessages = useCallback(async (sid: string) => {
+    const [m, s] = await Promise.all([api.get<{ items: Message[] }>(`/sessions/${sid}/messages?page_size=100`), api.get<Session>(`/sessions/${sid}`)])
+    setMessages(m.items); setSession(s)
+  }, [])
 
-  const fetchSessions = async () => {
-    if (!selectedAgent) return
-    const res: any = await api.get(`/agents/${selectedAgent}/sessions`)
-    if (res.code === 0) setSessions(res.data.items)
-  }
+  useEffect(() => { api.get<{ items: Agent[] }>('/agents?status=active').then((d) => { setAgents(d.items); if (d.items[0]) setAgentId(d.items[0].id) }) }, [])
+  useEffect(() => { if (agentId) loadSessions(agentId) }, [agentId, loadSessions])
+  useEffect(() => { if (sessionId) loadMessages(sessionId) }, [sessionId, loadMessages])
+  useEffect(() => { bottomRef.current?.scrollIntoView({ behavior: 'smooth' }) }, [messages])
 
-  const fetchMessages = async () => {
-    if (!selectedSession) return
-    const res: any = await api.get(`/sessions/${selectedSession}/messages`)
-    if (res.code === 0) setMessages(res.data.items)
-  }
-
-  useEffect(() => { fetchAgents() }, [])
-  useEffect(() => { fetchSessions() }, [selectedAgent])
-  useEffect(() => { fetchMessages() }, [selectedSession])
-  useEffect(() => { msgEndRef.current?.scrollIntoView({ behavior: 'smooth' }) }, [messages])
-
-  const handleNewSession = async () => {
-    if (!selectedAgent) return
-    const res: any = await api.post(`/agents/${selectedAgent}/sessions`, { source: 'web', chat_type: 'single' })
-    if (res.code === 0) { setSelectedSession(res.data.id); fetchSessions() }
-  }
-
-  const handleSend = async () => {
-    if (!input.trim() || !selectedSession) return
-    setSending(true)
-    const userMsg = { id: 0, role: 'user', content: input, created_at: new Date().toISOString() }
-    const msg = input
-    setMessages(prev => [...prev, userMsg])
-    setInput('')
-    try {
-      const res: any = await api.post(`/sessions/${selectedSession}/messages`, { content: msg })
-      if (res.code === 0) {
-        // Reload persisted history so the assistant turn is authoritative.
-        await fetchMessages()
-      } else {
-        // Keep the error bubble in the local list so the failure is visible.
-        setMessages(prev => [...prev, { id: 0, role: 'error', content: res.message || '消息发送失败', created_at: new Date().toISOString() }])
+  const streamState = useSessionStream(sessionId, {
+    onPoll: () => { if (sessionId) loadMessages(sessionId) },
+    onEvent: (event, data) => {
+      if (event === 'snapshot') {
+        setSession(data.session as Session); setMessages((data.messages as Message[]) || []); setLive({})
+      } else if (event === 'stream_start' || event === 'message') {
+        const msg = data.message as Message
+        setMessages((prev) => { const idx = prev.findIndex((m) => m.id === msg.id); if (idx >= 0) { const copy = [...prev]; copy[idx] = msg; return copy } return [...prev, msg] })
+        if (event === 'message' && msg.token_usage?.tool_calls?.length) setLive((p) => { const c = { ...p }; delete c[msg.id]; return c })
+      } else if (event === 'delta') {
+        const mid = data.message_id as string; const delta = data.delta as string
+        setMessages((prev) => prev.map((m) => m.id === mid ? { ...m, content: m.content + delta } : m))
+      } else if (event === 'reasoning_delta') {
+        const mid = data.message_id as string; const delta = data.delta as string
+        setMessages((prev) => prev.map((m) => {
+          if (m.id !== mid) return m
+          const tu = { ...(m.token_usage || {}) }; tu.reasoning = (tu.reasoning || '') + delta
+          const tl = [...(tu.timeline || [])]
+          if (tl.length && tl[tl.length - 1].type === 'reasoning') tl[tl.length - 1] = { ...tl[tl.length - 1], text: (tl[tl.length - 1].text || '') + delta }
+          else tl.push({ type: 'reasoning', text: delta })
+          tu.timeline = tl
+          return { ...m, token_usage: tu }
+        }))
+      } else if (event === 'tool_call') {
+        const mid = data.message_id as string; const call = data.call as ToolCall
+        setLive((prev) => { const list = [...(prev[mid] || [])]; const i = list.findIndex((c) => c.id === call.id); if (i >= 0) list[i] = call; else list.push(call); return { ...prev, [mid]: list } })
+        setMessages((prev) => prev.map((m) => {
+          if (m.id !== mid) return m
+          const tu = { ...(m.token_usage || {}) }; const tl = [...(tu.timeline || [])]
+          if (!tl.some((n) => n.type === 'tool' && n.id === call.id)) tl.push({ type: 'tool', id: call.id })
+          tu.timeline = tl; return { ...m, token_usage: tu }
+        }))
+      } else if (event === 'status') {
+        const s = data.session as Session; setSession(s)
+        setSessions((prev) => prev.map((x) => x.id === s.id ? s : x))
+      } else if (event === 'deleted') {
+        toast('info', '当前会话已被删除'); setSessionId(null); setMessages([])
       }
-    } catch (err: any) {
-      const message = err?.response?.data?.message || err?.message || '网络错误，消息发送失败'
-      setMessages(prev => [...prev, { id: 0, role: 'error', content: message, created_at: new Date().toISOString() }])
-    } finally {
-      setSending(false)
-    }
-  }
+    },
+  }, Boolean(sessionId))
 
-  const handleInterrupt = async () => {
-    await api.post(`/sessions/${selectedSession}/interrupt`)
-    fetchMessages()
+  const newSession = async () => {
+    if (!agentId) return
+    try { const s = await api.post<Session>(`/agents/${agentId}/sessions`, {}); setSessionId(s.id); loadSessions(agentId) }
+    catch (e) { toast('error', (e as Error).message) }
   }
-
-  const handleResume = async () => {
-    await api.post(`/sessions/${selectedSession}/resume`)
-    fetchMessages()
+  const upload = async (file: File) => {
+    try { const a = await api.upload<{ filename: string; size: number; url: string }>('/uploads', file); setAttachments((p) => [...p, a]) }
+    catch (e) { toast('error', (e as Error).message) }
   }
-
-  const currentSession = sessions.find(s => s.id === selectedSession)
+  const send = async () => {
+    if (!sessionId || (!input.trim() && !attachments.length)) return
+    setSending(true)
+    try {
+      await api.post(`/sessions/${sessionId}/messages`, { content: input, attachments })
+      setInput(''); setAttachments([])
+    } catch (e) { toast('error', (e as Error).message) }
+    finally { setSending(false) }
+  }
+  const interrupt = async () => { try { await api.post(`/sessions/${sessionId}/interrupt`) } catch (e) { toast('error', (e as Error).message) } }
+  const resume = async () => { try { await api.post(`/sessions/${sessionId}/resume`) } catch (e) { toast('error', (e as Error).message) } }
 
   return (
-    <div className="flex h-screen">
-      {/* Session sidebar */}
-      <div className="w-64 bg-white border-r flex flex-col">
+    <div className="flex h-[calc(100vh-3rem)] border rounded-lg bg-white overflow-hidden">
+      <div className="w-64 border-r flex flex-col shrink-0">
         <div className="p-3 border-b">
-          <select value={selectedAgent || ''} onChange={(e) => { setSelectedAgent(Number(e.target.value)); setSelectedSession(null) }} className="w-full border rounded px-2 py-1.5 text-sm">
-            {agents.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
+          <select className="w-full border rounded px-2 py-1.5 text-sm" value={agentId} onChange={(e) => { setAgentId(e.target.value); setSessionId(null) }}>
+            {agents.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
           </select>
         </div>
-        <div className="p-2">
-          <button onClick={handleNewSession} className="w-full flex items-center justify-center gap-1 py-2 border-2 border-dashed rounded-md text-sm text-gray-500 hover:bg-gray-50"><Plus className="w-4 h-4" /> 新建对话</button>
-        </div>
+        <div className="p-2"><Button className="w-full" onClick={newSession}><Plus className="w-4 h-4 inline" /> 新建对话</Button></div>
         <div className="flex-1 overflow-y-auto">
-          {sessions.map(s => (
-            <div key={s.id} onClick={() => setSelectedSession(s.id)} className={`px-3 py-2 cursor-pointer text-sm border-b ${selectedSession === s.id ? 'bg-primary-50 text-primary-700' : 'hover:bg-gray-50'}`}>
-              <div className="font-medium">Session #{s.id}</div>
-              <div className="text-xs text-gray-400">{s.message_count} 条消息 · {s.status}</div>
+          {sessions.map((s) => (
+            <div key={s.id} onClick={() => setSessionId(s.id)} className={`px-3 py-2 cursor-pointer text-sm border-b ${sessionId === s.id ? 'bg-brand-50' : 'hover:bg-gray-50'}`}>
+              <div className="font-medium truncate">{s.title || `Session ${s.id.slice(0, 6)}`}</div>
+              <div className="text-xs text-gray-400 flex gap-1 items-center">{s.message_count ?? 0} 条 · <StatusBadge status={s.status} /></div>
             </div>
           ))}
         </div>
       </div>
-      {/* Chat area */}
       <div className="flex-1 flex flex-col">
-        {selectedSession ? (
+        {sessionId ? (
           <>
-            <div className="p-3 border-b flex items-center justify-between">
-              <span className="text-sm font-medium">Session #{selectedSession}</span>
+            <div className="px-4 py-2 border-b flex items-center justify-between">
+              <span className="text-sm font-medium">{session?.title} <span className="text-xs text-gray-400">[SSE: {streamState}]</span></span>
               <div className="flex gap-2">
-                {currentSession?.status === 'running' && <button onClick={handleInterrupt} className="flex items-center gap-1 px-3 py-1 border rounded text-sm text-yellow-600 hover:bg-yellow-50"><Square className="w-3 h-3" /> 中断</button>}
-                {currentSession?.status === 'interrupted' && <button onClick={handleResume} className="flex items-center gap-1 px-3 py-1 border rounded text-sm text-green-600 hover:bg-green-50"><Play className="w-3 h-3" /> 续跑</button>}
+                {session?.status === 'running' && <Button variant="ghost" onClick={interrupt}><Square className="w-3 h-3 inline" /> 中断</Button>}
+                {session?.status === 'interrupted' && <Button variant="ghost" onClick={resume}><Play className="w-3 h-3 inline" /> 续跑</Button>}
               </div>
             </div>
             <div className="flex-1 overflow-y-auto p-4 space-y-3">
-              {messages.map((m, i) => (
-                <div key={i} className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
-                  <div className={`max-w-[70%] px-4 py-2 rounded-lg ${
-                    m.role === 'user' ? 'bg-primary-600 text-white'
-                    : m.role === 'error' ? 'bg-red-50 text-red-700 border border-red-200'
-                    : 'bg-gray-100 text-gray-800'
-                  }`}>
-                    <div className="text-xs opacity-60 mb-1">{m.role === 'user' ? '用户' : m.role === 'error' ? '错误' : 'Agent'}</div>
-                    <div className="text-sm whitespace-pre-wrap">{m.content}</div>
-                  </div>
-                </div>
-              ))}
-              {sending && <div className="flex justify-start"><div className="bg-gray-100 px-4 py-2 rounded-lg text-sm text-gray-400">思考中...</div></div>}
-              <div ref={msgEndRef} />
+              {messages.map((m) => <MessageBubble key={m.id} message={m} liveCalls={live[m.id]} />)}
+              <div ref={bottomRef} />
             </div>
-            <div className="p-4 border-t">
-              <div className="flex gap-2">
-                <input value={input} onChange={(e) => setInput(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !sending) handleSend() }} placeholder="输入消息..." className="flex-1 px-4 py-2 border rounded-md" disabled={sending} />
-                <button onClick={handleSend} disabled={sending || !input.trim()} className="px-4 py-2 bg-primary-600 text-white rounded-md hover:bg-primary-700 disabled:opacity-50"><Send className="w-4 h-4" /></button>
-              </div>
+            {attachments.length > 0 && <div className="px-4 py-1 text-xs text-gray-500">待发送：{attachments.map((a) => a.filename).join('，')}</div>}
+            <div className="p-3 border-t flex gap-2">
+              <label className="cursor-pointer px-2 py-2 text-gray-500"><Paperclip className="w-4 h-4" /><input type="file" hidden onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])} /></label>
+              <input value={input} onChange={(e) => setInput(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && !e.shiftKey && send()} placeholder="输入消息…" className="flex-1 px-3 py-2 border rounded-md text-sm" disabled={sending} />
+              <Button onClick={send} disabled={sending}><Send className="w-4 h-4" /></Button>
             </div>
           </>
         ) : (
-          <div className="flex-1 flex items-center justify-center text-gray-400"><div className="text-center"><p className="mb-2">选择一个 Session 或创建新对话</p><button onClick={handleNewSession} className="px-4 py-2 bg-primary-600 text-white rounded-md">新建对话</button></div></div>
+          <div className="flex-1 flex items-center justify-center text-gray-400"><div className="text-center"><p className="mb-2">选择一个 Session 或新建对话</p><Button onClick={newSession}>新建对话</Button></div></div>
         )}
       </div>
     </div>

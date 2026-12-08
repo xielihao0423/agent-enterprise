@@ -1,50 +1,33 @@
-import { useState, useEffect } from 'react'
-import api from '../api/client'
+import { useEffect, useState } from 'react'
+import { api, formatTime } from '../api/client'
+import { Card, EmptyState, PageHeader, Tabs } from '../components/ui'
+
+interface AuditLog { id: string; operator: string; action: string; target_type: string; target_id: string; created_at: string }
+interface TokenRow { key: string; calls: number; input_tokens: number; output_tokens: number }
+interface ErrorRow { error_type: string; count: number }
 
 export default function Audit() {
-  const [tab, setTab] = useState(0)
-  const [logs, setLogs] = useState<any[]>([])
-  const [tokenData, setTokenData] = useState<any>(null)
-  const [errorData, setErrorData] = useState<any>(null)
+  const [tab, setTab] = useState('audit')
+  const [logs, setLogs] = useState<AuditLog[]>([])
+  const [tokens, setTokens] = useState<TokenRow[]>([])
+  const [errors, setErrors] = useState<ErrorRow[]>([])
 
-  const fetchLogs = async () => {
-    const res: any = await api.get('/audit-logs')
-    if (res.code === 0) setLogs(res.data.items)
-  }
-
-  const fetchToken = async () => {
-    const res: any = await api.get('/metrics/token-usage')
-    if (res.code === 0) setTokenData(res.data)
-  }
-
-  const fetchErrors = async () => {
-    const res: any = await api.get('/metrics/errors')
-    if (res.code === 0) setErrorData(res.data)
-  }
-
-  useEffect(() => { fetchLogs() }, [])
+  useEffect(() => {
+    api.get<{ items: AuditLog[] }>('/audit-logs?page_size=100').then((d) => setLogs(d.items))
+    api.get<{ items: TokenRow[] }>('/metrics/token-usage?group_by=day').then((d) => setTokens(d.items))
+    api.get<{ by_type: ErrorRow[] }>('/metrics/errors').then((d) => setErrors(d.by_type))
+  }, [])
 
   return (
-    <div className="p-6">
-      <h2 className="text-xl font-bold mb-4">审计与监控</h2>
-      <div className="flex gap-1 border-b mb-4">
-        {['审计日志', 'Token 用量', '错误监控'].map((t, i) => (
-          <button key={t} onClick={() => { setTab(i); if (i === 0) fetchLogs(); if (i === 1) fetchToken(); if (i === 2) fetchErrors() }} className={`px-4 py-2 text-sm font-medium border-b-2 ${tab === i ? 'border-primary-600 text-primary-600' : 'border-transparent text-gray-500'}`}>{t}</button>
-        ))}
-      </div>
-      {tab === 0 && (
-        <div className="bg-white rounded-lg shadow overflow-hidden">
-          <table className="w-full">
-            <thead className="bg-gray-50 border-b"><tr><th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">操作人</th><th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">操作</th><th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">目标</th><th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">时间</th></tr></thead>
-            <tbody className="divide-y divide-gray-200">
-              {logs.map(l => (<tr key={l.id} className="hover:bg-gray-50"><td className="px-4 py-3 text-sm">{l.operator || '-'}</td><td className="px-4 py-3 text-sm">{l.action}</td><td className="px-4 py-3 text-sm">{l.target_type} #{l.target_id}</td><td className="px-4 py-3 text-sm text-gray-500">{l.created_at?.slice(0, 19).replace('T', ' ') || '-'}</td></tr>))}
-              {logs.length === 0 && <tr><td colSpan={4} className="text-center py-8 text-gray-400">暂无审计日志</td></tr>}
-            </tbody>
-          </table>
-        </div>
-      )}
-      {tab === 1 && <div className="bg-white rounded-lg shadow p-8 text-center text-gray-400">暂无 Token 用量数据</div>}
-      {tab === 2 && <div className="bg-white rounded-lg shadow p-8 text-center text-gray-400">暂无错误记录</div>}
+    <div>
+      <PageHeader title="审计与监控" />
+      <Tabs tabs={[{ key: 'audit', label: '审计日志' }, { key: 'token', label: 'Token 用量' }, { key: 'error', label: '错误统计' }]} active={tab} onChange={setTab} />
+      {tab === 'audit' && (logs.length === 0 ? <EmptyState text="暂无审计" /> : <Card><table className="w-full text-sm"><thead><tr className="text-left text-gray-500 border-b"><th className="p-3">时间</th><th>操作人</th><th>动作</th><th>对象</th></tr></thead>
+        <tbody>{logs.map((l) => <tr key={l.id} className="border-b last:border-0"><td className="p-3">{formatTime(l.created_at)}</td><td>{l.operator}</td><td>{l.action}</td><td>{l.target_type}/{l.target_id.slice(0, 8)}</td></tr>)}</tbody></table></Card>)}
+      {tab === 'token' && <Card><table className="w-full text-sm"><thead><tr className="text-left text-gray-500 border-b"><th className="p-3">日期</th><th>调用</th><th>输入</th><th>输出</th></tr></thead>
+        <tbody>{tokens.map((t) => <tr key={t.key} className="border-b last:border-0"><td className="p-3">{t.key}</td><td>{t.calls}</td><td>{t.input_tokens}</td><td>{t.output_tokens}</td></tr>)}</tbody></table></Card>}
+      {tab === 'error' && <Card>{errors.length === 0 ? <EmptyState text="暂无错误" /> : <table className="w-full text-sm"><thead><tr className="text-left text-gray-500 border-b"><th className="p-3">错误类型</th><th>次数</th></tr></thead>
+        <tbody>{errors.map((e) => <tr key={e.error_type} className="border-b last:border-0"><td className="p-3">{e.error_type}</td><td>{e.count}</td></tr>)}</tbody></table>}</Card>}
     </div>
   )
 }

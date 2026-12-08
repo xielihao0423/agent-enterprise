@@ -1,11 +1,14 @@
 # Python
 __pycache__/
 *.py[cod]
-*$py.class
 *.egg-info/
-dist/
+.pytest_cache/
+.venv/
 build/
-.eggs/
+
+# Data / runtime
+backend/data/
+data/
 *.db
 *.sqlite3
 uploads/
@@ -13,25 +16,15 @@ uploads/
 # Node
 node_modules/
 frontend/dist/
-
-# Environment
-.env
-.env.local
-*.env
-
-# IDE
-.vscode/
-.idea/
-*.swp
-*.swo
-
-# OS
-.DS_Store
-Thumbs.db
-frontend/node_modules/
-frontend/dist/
-
-# TypeScript build artifacts
 *.tsbuildinfo
 frontend/vite.config.js
 frontend/vite.config.d.ts
+
+# Env
+.env
+backend/.env
+
+# IDE / OS
+.vscode/
+.idea/
+.DS_Store

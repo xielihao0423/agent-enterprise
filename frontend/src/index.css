@@ -2,19 +2,18 @@
 @tailwind components;
 @tailwind utilities;
 
-body {
-  font-family: 'Inter', system-ui, -apple-system, sans-serif;
-}
+body { font-family: 'PingFang SC', 'Microsoft YaHei', 'Inter', system-ui, sans-serif; }
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 3px; }
+::-webkit-scrollbar-track { background: transparent; }
 
-/* Custom scrollbar */
-::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
-}
-::-webkit-scrollbar-thumb {
-  background: #cbd5e1;
-  border-radius: 3px;
-}
-::-webkit-scrollbar-track {
-  background: transparent;
-}
+.markdown-body h1, .markdown-body h2, .markdown-body h3 { font-weight: 600; margin: 0.6em 0 0.3em; }
+.markdown-body h1 { font-size: 1.2em; } .markdown-body h2 { font-size: 1.1em; } .markdown-body h3 { font-size: 1em; }
+.markdown-body p { margin: 0.35em 0; }
+.markdown-body ul, .markdown-body ol { margin: 0.35em 0; padding-left: 1.4em; list-style: disc; }
+.markdown-body ol { list-style: decimal; }
+.markdown-body code { background: #f3f4f6; padding: 1px 4px; border-radius: 3px; font-size: 0.9em; }
+.markdown-body pre { background: #f3f4f6; padding: 8px; border-radius: 6px; overflow-x: auto; }
+.markdown-body table { border-collapse: collapse; margin: 0.5em 0; }
+.markdown-body th, .markdown-body td { border: 1px solid #e5e7eb; padding: 4px 8px; }
+.markdown-body blockquote { border-left: 3px solid #e5e7eb; padding-left: 8px; color: #6b7280; }

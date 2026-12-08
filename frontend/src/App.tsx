@@ -1,43 +1,50 @@
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
-import { AuthProvider } from './contexts/AuthContext'
-import Login from './pages/Login'
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
+import { AuthProvider, isLoggedIn } from './context/AuthContext'
+import { ToastProvider } from './components/Toast'
 import Layout from './components/Layout'
+import Login from './pages/Login'
+import Dashboard from './pages/Dashboard'
 import Agents from './pages/Agents'
 import AgentDetail from './pages/AgentDetail'
-import Models from './pages/Models'
-import Skills from './pages/Skills'
-import KnowledgeBases from './pages/KnowledgeBases'
-import Memory from './pages/Memory'
-import FeishuBots from './pages/FeishuBots'
+import Chat from './pages/Chat'
 import Sessions from './pages/Sessions'
 import SessionDetail from './pages/SessionDetail'
-import Chat from './pages/Chat'
+import Models from './pages/Models'
+import Skills from './pages/Skills'
+import Knowledge from './pages/Knowledge'
+import Memory from './pages/Memory'
+import Feishu from './pages/Feishu'
 import Audit from './pages/Audit'
 
-function App() {
+function RequireAuth({ children }: { children: JSX.Element }) {
+  return isLoggedIn() ? children : <Navigate to="/login" replace />
+}
+
+export default function App() {
   return (
     <AuthProvider>
-      <BrowserRouter>
-        <Routes>
-          <Route path="/login" element={<Login />} />
-          <Route path="/" element={<Layout />}>
-            <Route index element={<Navigate to="/agents" replace />} />
-            <Route path="agents" element={<Agents />} />
-            <Route path="agents/:id" element={<AgentDetail />} />
-            <Route path="models" element={<Models />} />
-            <Route path="skills" element={<Skills />} />
-            <Route path="knowledge-bases" element={<KnowledgeBases />} />
-            <Route path="memory" element={<Memory />} />
-            <Route path="feishu-bots" element={<FeishuBots />} />
-            <Route path="sessions" element={<Sessions />} />
-            <Route path="sessions/:id" element={<SessionDetail />} />
-            <Route path="chat" element={<Chat />} />
-            <Route path="audit" element={<Audit />} />
-          </Route>
-        </Routes>
-      </BrowserRouter>
+      <ToastProvider>
+        <BrowserRouter>
+          <Routes>
+            <Route path="/login" element={<Login />} />
+            <Route element={<RequireAuth><Layout /></RequireAuth>}>
+              <Route path="/dashboard" element={<Dashboard />} />
+              <Route path="/chat" element={<Chat />} />
+              <Route path="/sessions" element={<Sessions />} />
+              <Route path="/sessions/:sessionId" element={<SessionDetail />} />
+              <Route path="/agents" element={<Agents />} />
+              <Route path="/agents/:agentId" element={<AgentDetail />} />
+              <Route path="/models" element={<Models />} />
+              <Route path="/skills" element={<Skills />} />
+              <Route path="/knowledge" element={<Knowledge />} />
+              <Route path="/memory" element={<Memory />} />
+              <Route path="/feishu" element={<Feishu />} />
+              <Route path="/audit" element={<Audit />} />
+            </Route>
+            <Route path="*" element={<Navigate to="/dashboard" replace />} />
+          </Routes>
+        </BrowserRouter>
+      </ToastProvider>
     </AuthProvider>
   )
 }
-
-export default App

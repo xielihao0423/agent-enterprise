@@ -1,61 +1,93 @@
-from fastapi import FastAPI, Request
+"""FastAPI entrypoint: lifespan, routers, static hosting, /health."""
+from __future__ import annotations
+
+import asyncio
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
-from app.core.config import get_settings
-from app.db.session import init_db, SessionLocal
-from app.core.security import hash_password
-from app.models.user import User
-from app.api.v1 import api_router
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 
-settings = get_settings()
-
-app = FastAPI(title=settings.APP_NAME, version=settings.APP_VERSION, debug=settings.DEBUG)
-
-# CORS
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+from app.config import settings
+from app.database import init_db
+from app.errors import register_exception_handlers
+from app.logging_setup import get_logger, setup_logging
+from app.middleware import RequestContextMiddleware
+from app.routers import (
+    agents, auth, feishu_bots, knowledge_bases, memories, metrics, model_providers, role_files, sessions, skills, uploads,
 )
+from app.seed import seed
+from app.services import session_events
+from app.services.runtime import run_manager
+
+logger = get_logger("main")
 
 
-@app.on_event("startup")
-def on_startup():
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    setup_logging()
+    session_events.bus.bind_loop(asyncio.get_running_loop())
     init_db()
-    # Create default admin user if not exists
+    seed()
+    run_manager.recover_stale_sessions()
+    try:
+        start_bots()
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("start feishu bots failed: %s", exc)
+    yield
+    session_events.bus.shutdown()
+
+
+def start_bots() -> None:
+    from sqlalchemy import select
+
+    from app.database import SessionLocal
+    from app.models import FeishuBot
+    from app.services.feishu import lc_manager
+
     db = SessionLocal()
     try:
-        admin = db.query(User).filter(User.username == settings.DEFAULT_ADMIN_USERNAME).first()
-        if not admin:
-            admin = User(
-                username=settings.DEFAULT_ADMIN_USERNAME,
-                hashed_password=hash_password(settings.DEFAULT_ADMIN_PASSWORD),
-                display_name="Administrator"
-            )
-            db.add(admin)
-            db.commit()
+        for b in db.execute(select(FeishuBot)).scalars():
+            if b.connection_mode == "long_polling" and b.agent_id:
+                lc_manager.start(b)
     finally:
         db.close()
 
 
-@app.exception_handler(Exception)
-async def global_exception_handler(request: Request, exc: Exception):
-    return JSONResponse(
-        status_code=500,
-        content={"code": 500, "message": f"服务器内部错误: {str(exc)}", "data": None}
-    )
+app = FastAPI(title="Agent Enterprise Platform", version="1.0.0", lifespan=lifespan,
+              docs_url="/docs", openapi_url="/openapi.json")
+app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_credentials=False, allow_methods=["*"], allow_headers=["*"])
+app.add_middleware(RequestContextMiddleware)
+register_exception_handlers(app)
 
-
-app.include_router(api_router)
-
-
-@app.get("/")
-def root():
-    return {"code": 0, "message": "success", "data": {"name": settings.APP_NAME, "version": settings.APP_VERSION}}
+for r in (auth.router, agents.router, role_files.router, model_providers.router, skills.router,
+          knowledge_bases.router, memories.router, feishu_bots.router, sessions.router, metrics.router, uploads.router):
+    app.include_router(r, prefix=settings.API_PREFIX)
 
 
 @app.get("/health")
 def health():
-    return {"code": 0, "message": "success", "data": {"status": "healthy"}}
+    return {"status": "ok", "version": app.version}
+
+
+settings.upload_dir.mkdir(parents=True, exist_ok=True)
+app.mount("/uploads", StaticFiles(directory=str(settings.upload_dir)), name="uploads")
+
+_DIST = Path(__file__).resolve().parent.parent.parent / "frontend" / "dist"
+if (_DIST / "index.html").is_file():
+    app.mount("/assets", StaticFiles(directory=str(_DIST / "assets")), name="assets")
+
+    @app.get("/{full_path:path}")
+    def spa(full_path: str):
+        if full_path.startswith(("api/", "uploads/", "docs", "openapi.json", "health")):
+            return FileResponse(str(_DIST / "index.html"), status_code=404)
+        target = _DIST / full_path
+        if full_path and target.is_file():
+            return FileResponse(str(target))
+        return FileResponse(str(_DIST / "index.html"))
+else:
+    @app.get("/")
+    def root():
+        return {"code": 0, "message": "success", "data": {"name": app.title, "version": app.version}}
