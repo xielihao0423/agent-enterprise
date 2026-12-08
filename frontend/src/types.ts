@@ -1,0 +1,190 @@
+export interface Page<T> {
+  items: T[];
+  page: number;
+  page_size: number;
+  total: number;
+  pages: number;
+}
+
+export interface User {
+  id: number;
+  username: string;
+  display_name: string;
+  role: string;
+  is_active: boolean;
+}
+
+export interface Agent {
+  id: number;
+  name: string;
+  description: string;
+  status: 'active' | 'inactive' | 'deleted';
+  created_at: string;
+  updated_at: string;
+}
+
+export interface RoleFile {
+  file_type: string;
+  content: string;
+  version_count: number;
+  updated_at: string;
+}
+
+export interface RoleVersion {
+  id: number;
+  version_number: number;
+  content: string;
+  author: string;
+  note: string;
+  created_at: string;
+}
+
+export interface ModelConfig {
+  id: number;
+  provider: 'ARK' | 'OpenAI';
+  name: string;
+  model_name: string;
+  api_key_masked: string;
+  base_url: string;
+  embedding_model: string;
+  status: string;
+}
+
+export interface Skill {
+  id: number;
+  name: string;
+  description: string;
+  version: string;
+  latest_version: string;
+  source_type: string;
+  status: string;
+  is_preset: boolean;
+  upgrade_available: boolean;
+}
+
+export interface KnowledgeBase {
+  id: number;
+  name: string;
+  description: string;
+  embedding_mode: string;
+  chunk_size: number;
+  overlap: number;
+}
+
+export interface KnowledgeDocument {
+  id: number;
+  filename: string;
+  file_type: string;
+  file_size: number;
+  status: string;
+  error: string;
+  chunk_count: number;
+}
+
+export interface SearchResult {
+  chunk_id: number;
+  document_id: number;
+  filename: string;
+  content: string;
+  score: number;
+  vector_score: number;
+  keyword_score: number;
+}
+
+export interface Memory {
+  id: number;
+  agent_id: number;
+  scope: string;
+  user_id: number | null;
+  session_id: number | null;
+  content: string;
+  source: string;
+  relevance_score: number;
+  created_at: string;
+}
+
+export interface FeishuBot {
+  id: number;
+  name: string;
+  app_id: string;
+  app_secret_masked: string;
+  mode: string;
+  agent_id: number | null;
+  status: string;
+}
+
+export interface ChatSession {
+  id: number;
+  agent_id: number;
+  user_id: number | null;
+  title: string;
+  status: string;
+  source: string;
+  created_at: string;
+}
+
+export interface ChatMessage {
+  id: number;
+  session_id: number;
+  role: string;
+  content: string;
+  status: string;
+  message_id: string;
+  attachments: Array<Record<string, unknown>>;
+  token_usage: Record<string, number>;
+  created_at: string;
+}
+
+export interface ToolCall {
+  id: number;
+  tool_name: string;
+  input: Record<string, unknown>;
+  output: Record<string, unknown>;
+  status: string;
+  duration_ms: number;
+}
+
+export interface Trace {
+  id: number;
+  agent_id: number;
+  session_id: number;
+  message_id: string;
+  status: string;
+  error: string;
+  duration_ms: number;
+  events: Array<Record<string, unknown>>;
+  tool_calls: ToolCall[];
+  created_at: string;
+}
+
+export interface AuditRecord {
+  id: number;
+  actor: string;
+  action: string;
+  object_type: string;
+  object_id: string;
+  detail: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface RequestLog {
+  id: number;
+  method: string;
+  path: string;
+  status_code: number;
+  duration_ms: number;
+  request_summary: string;
+  error_code: string;
+  created_at: string;
+}
+
+export interface TokenUsage {
+  id: number;
+  agent_id: number;
+  model_id: number | null;
+  session_id: number | null;
+  prompt_tokens: number;
+  completion_tokens: number;
+  total_tokens: number;
+  created_at: string;
+}

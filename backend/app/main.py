@@ -1,0 +1,128 @@
+import time
+from pathlib import Path
+
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.config import get_settings, validate_production_security
+from app.database import get_engine, get_session_factory, init_db
+from app.errors import APIError
+from app.events import EventBus
+from app.feishu_long_connection import FeishuLongConnectionManager
+from app.models import FeishuBot, RequestLog
+from app.routers import api_routers
+from app.runtime import VeadkRuntime
+from app.services import seed_initial_users, seed_preset_skills
+
+app = FastAPI(
+    title="agent-ent API",
+    version="1.0.0",
+    docs_url="/api/docs",
+    openapi_url="/api/openapi.json",
+)
+settings = get_settings()
+validate_production_security(settings)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.cors_origins,
+    allow_credentials=True,
+    allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type"],
+)
+for router in api_routers:
+    app.include_router(router)
+
+
+@app.on_event("startup")
+def startup() -> None:
+    init_db()
+    factory = get_session_factory()
+    with factory() as db:
+        seed_initial_users(db, settings)
+        seed_preset_skills(db)
+    app.state.event_bus = EventBus()
+    app.state.runtime = VeadkRuntime(settings)
+    app.state.feishu_long_connections = FeishuLongConnectionManager(app.state.event_bus)
+    with factory() as db:
+        long_connection_ids = db.scalars(select(FeishuBot.id).where(FeishuBot.mode == "long_connection")).all()
+    app.state.feishu_long_connections.start_all(long_connection_ids)
+
+
+@app.on_event("shutdown")
+def shutdown() -> None:
+    manager = getattr(app.state, "feishu_long_connections", None)
+    if manager is not None:
+        manager.stop_all()
+
+
+@app.middleware("http")
+async def request_logging_middleware(request: Request, call_next):
+    started = time.perf_counter()
+    response = await call_next(request)
+    duration_ms = int((time.perf_counter() - started) * 1000)
+    response.headers["X-Process-Time-Ms"] = str(duration_ms)
+    if request.url.path not in {"/health", "/ping", "/api/docs", "/api/openapi.json"} and not request.url.path.endswith("/sse"):
+        try:
+            factory = get_session_factory()
+            with factory() as db:
+                db.add(
+                    RequestLog(
+                        method=request.method,
+                        path=request.url.path,
+                        status_code=response.status_code,
+                        duration_ms=duration_ms,
+                        request_summary=f"{request.method} {request.url.path}",
+                        error_code=response.headers.get("X-Error-Code", ""),
+                    )
+                )
+                db.commit()
+        except Exception:
+            pass
+    return response
+
+
+def error_response(code: str, message: str, status_code: int, detail: str | None = None) -> JSONResponse:
+    body = {"error": {"code": code, "message": message}}
+    if detail:
+        body["error"]["detail"] = detail
+    response = JSONResponse(status_code=status_code, content=body)
+    response.headers["X-Error-Code"] = code
+    return response
+
+
+@app.exception_handler(APIError)
+async def api_error_handler(request: Request, exc: APIError):
+    return error_response(exc.code, exc.message, exc.status_code, exc.detail)
+
+
+@app.exception_handler(HTTPException)
+async def http_exception_handler(request: Request, exc: HTTPException):
+    if isinstance(exc.detail, dict):
+        code = exc.detail.get("code", "INTERNAL_ERROR")
+        message = exc.detail.get("message", str(exc.detail))
+        detail = exc.detail.get("detail")
+    else:
+        code = "INTERNAL_ERROR" if exc.status_code >= 500 else "REQUEST_ERROR"
+        message = str(exc.detail)
+        detail = None
+    return error_response(code, message, exc.status_code, detail)
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_exception_handler(request: Request, exc: RequestValidationError):
+    return error_response("VALIDATION_ERROR", "请求参数校验失败", 422, str(exc.errors()))
+
+
+@app.exception_handler(Exception)
+async def unexpected_exception_handler(request: Request, exc: Exception):
+    return error_response("INTERNAL_ERROR", "服务器内部错误", 500, str(exc))
+
+
+@app.get("/health")
+@app.get("/ping")
+def health():
+    return {"status": "ok", "engine": "veadk", "shell_enabled": settings.shell_enabled}

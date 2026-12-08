@@ -1,0 +1,78 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --brand-color-primary: #d24b1f;
+  --brand-color-primary-bg: #fff6f0;
+  --brand-color-primary-hover: #de7045;
+  --brand-color-primary-active: #ab3211;
+  --brand-color-success: #3d8f4f;
+  --brand-color-warning: #faad14;
+  --brand-color-error: #ff4d4f;
+  --brand-color-text: #352a22;
+  --brand-color-text-secondary: #6a5f4f;
+  --brand-color-bg-layout: #f6ebc7;
+  --brand-color-bg-container: #fff4cf;
+  --brand-color-border: #ddd2b1;
+  --brand-font-family: Inter, system-ui, -apple-system, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif;
+  --brand-font-family-code: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
+  --brand-border-radius: 8px;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--brand-color-bg-layout);
+  color: var(--brand-color-text);
+  font-family: var(--brand-font-family);
+}
+
+.app-card {
+  @apply rounded border bg-white/90 p-4 shadow-sm;
+  border-color: var(--brand-color-border);
+}
+
+.app-input,
+.app-select,
+.app-textarea {
+  @apply w-full rounded border px-3 py-2 text-sm outline-none;
+  border-color: var(--brand-color-border);
+}
+
+.app-primary {
+  @apply rounded px-4 py-2 text-sm font-semibold text-white transition;
+  background: var(--brand-color-primary);
+}
+.app-primary:hover {
+  background: var(--brand-color-primary-hover);
+}
+.app-ghost {
+  @apply rounded border px-4 py-2 text-sm transition;
+  border-color: var(--brand-color-border);
+}
+.app-danger {
+  @apply rounded border px-4 py-2 text-sm font-semibold text-white transition;
+  background: var(--brand-color-error);
+}
+
+.pill {
+  @apply inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium;
+}
+.pill-good {
+  background: #e5f4e7;
+  color: var(--brand-color-success);
+}
+.pill-warning {
+  background: #fffbe6;
+  color: #8a6d1d;
+}
+.pill-error {
+  background: #fff2f0;
+  color: var(--brand-color-error);
+}

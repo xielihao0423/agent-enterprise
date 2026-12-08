@@ -1,1 +1,118 @@
-# agent-enterprise
+# agent-ent 企业级 Agent 管理平台
+
+agent-ent 是面向小团队私有化部署的单租户 Agent 管理平台，统一纳管 Agent 角色文件、模型、Skill、知识库、长期记忆、飞书机器人、会话、执行轨迹与审计数据。
+
+## 架构
+
+- **平台层**：FastAPI + SQLAlchemy 2.0 + Pydantic，默认 SQLite，可通过 `AGENT_ENT_DATABASE_URL` 切换 PostgreSQL。
+- **前端**：React 18 + TypeScript 5 + Vite 5 + Tailwind CSS 3。
+- **运行时**：唯一推理引擎为 `veadk-python==1.1.28`，`app/runtime.py` 构建 veadk `Agent + Runner`；失败显式返回 `RUNTIME_ERROR`，不做 fake/native/auto 降级。
+- **实时通信**：FastAPI `StreamingResponse` SSE，事件类型为 `message`、`message_draft`、`message_final`、`status`、`error`；草稿与最终消息使用同一个 `message_id`，前端替换展示。
+- **部署**：Docker Compose 后端单 worker，前端 Nginx 静态托管并反代 `/api/`。
+
+```
+backend/
+  app/
+    models.py       # 20 张业务表 + users 系统表
+    schemas.py      # API request/response 契约
+    runtime.py      # veadk Agent/Runner 适配器
+    routers/        # auth、Agent、模型、Skill、知识库、记忆、飞书、Session、审计
+  tests/            # 19 个测试模块，143 个测试函数
+frontend/
+  src/              # React 管理台、对话页、Session 详情、审计页面
+```
+
+## 功能
+
+1. **多 Agent 管理**：创建、编辑、启停、软删除、恢复、复制、purge 物理删除。
+2. **角色文件**：`Agent.md`、`USER.md`、`IDENTITY.md`、`SOUL.md`，修改自动版本快照，支持历史回溯。
+3. **模型配置**：ARK/OpenAI、AES-256-GCM 凭据加密、掩码返回、连接与 Embedding 测试、按 Agent 绑定参数。
+4. **Skill**：平台 CRUD、预置技能、外部审批、本机扫描、显式绑定、启停、版本提示、URL/SkillHub 安装；外部 Skill 正文不进入 system prompt。
+5. **知识库**：PDF/DOCX/TXT/MD/CSV 上传、分块、本地哈希或 API Embedding、混合检索、Top-K/阈值绑定、试检索、重建索引。
+6. **长期记忆**：Agent/用户/会话三级作用域，自动或手动写入，按查询相关性注入，可按作用域清理。
+7. **飞书机器人**：App Secret 加密、1:1 Agent 绑定、Webhook/长连接配置、单聊/群聊会话映射、文本与文件/图片附件。
+8. **对话与 Session**：多会话、上下文隔离、消息历史、SSE、中断/续跑/关闭、附件、执行轨迹。
+9. **运维审计**：操作审计、Token 用量、错误统计、请求日志、执行轨迹与工具调用。
+
+## 本地运行
+
+### 后端
+
+```bash
+cd backend
+python -m venv .venv
+source .venv/bin/activate
+pip install uv==0.13.13
+uv pip install -r requirements.txt
+
+export AGENT_ENT_ENV=development
+export AGENT_ENT_JWT_SECRET=local-only-jwt-secret-32bytes
+export AGENT_ENT_ENCRYPTION_KEY=local-only-encryption-key-32bytes
+export AGENT_ENT_BOOTSTRAP_ADMIN_PASSWORD=local-admin-password
+export AGENT_ENT_BOOTSTRAP_USER_PASSWORD=local-user-password
+uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 1
+```
+
+默认创建：
+
+- 管理员：`admin`
+- 普通用户：`user`
+
+密码来自上述环境变量。API 文档：`http://localhost:8000/api/docs`。
+
+### 前端
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+访问 `http://localhost:5173`。
+
+### Docker
+
+```bash
+cp .env.example .env
+# 编辑 .env，替换所有 REPLACE_WITH_* 值
+docker compose up --build -d
+```
+
+访问 `http://localhost:8080`。后端固定 `--workers 1`，SQLite 挂载在 named volume `agent-ent-data` 中。
+
+## 安全
+
+- 登录使用 JWT；密码使用 PBKDF2-SHA256，迭代 390,000 次。
+- 模型 API Key、飞书 App Secret/验证 Token/加密 Key 均使用 AES-256-GCM 加密存储。
+- 所有管理 API 要求管理员；普通用户仅可访问会话与被分配 Agent。
+- CORS 只允许 `AGENT_ENT_CORS_ORIGINS` 白名单。
+- `AGENT_ENT_SHELL_ENABLED=false`，平台代码不执行 Shell。
+- 生产模式启动时检查默认密钥、弱密码、通配 CORS 和 Shell 开关，任一不满足即拒绝启动。
+
+## 环境变量
+
+| 变量 | 说明 |
+| --- | --- |
+| `AGENT_ENT_ENV` | `development` / `test` / `production` |
+| `AGENT_ENT_DATABASE_URL` | 默认 SQLite，可切换 PostgreSQL |
+| `AGENT_ENT_JWT_SECRET` | JWT 签名密钥，生产必须替换 |
+| `AGENT_ENT_ENCRYPTION_KEY` | AES-GCM 派生密钥，生产必须替换 |
+| `AGENT_ENT_CORS_ORIGINS` | JSON 数组形式的域名白名单 |
+| `AGENT_ENT_SHELL_ENABLED` | 必须为 `false` |
+| `AGENT_ENT_BOOTSTRAP_ADMIN_PASSWORD` | 初始管理员密码 |
+| `AGENT_ENT_BOOTSTRAP_USER_PASSWORD` | 初始普通用户密码 |
+| `AGENT_ENT_SKILL_SCAN_ROOT` | 本机 Skill 扫描目录 |
+| `AGENT_ENT_SKILLHUB_BASE_URL` | 可选 SkillHub HTTP 服务地址 |
+
+## 验证
+
+```bash
+cd backend
+pytest
+python -m compileall app
+
+cd ../frontend
+npm run build
+```
+
+测试使用 `StubRuntime` 作为 veadk 的协议测试替身；生产运行时没有 fake/native/auto 分支，只有 `VeadkRuntime`。

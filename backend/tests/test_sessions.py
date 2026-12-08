@@ -1,0 +1,107 @@
+from fastapi.testclient import TestClient
+
+from tests.conftest import StubRuntime, create_agent, create_session
+
+
+def test_create_session(client: TestClient, admin_headers):
+    agent = create_agent(client, admin_headers)
+    session = create_session(client, admin_headers, agent["id"])
+    assert session["status"] == "active"
+
+
+def test_list_sessions(client: TestClient, admin_headers):
+    agent = create_agent(client, admin_headers)
+    create_session(client, admin_headers, agent["id"])
+    assert client.get("/api/sessions", headers=admin_headers).json()["total"] == 1
+
+
+def test_get_session(client: TestClient, admin_headers):
+    agent = create_agent(client, admin_headers)
+    session = create_session(client, admin_headers, agent["id"])
+    assert client.get(f"/api/sessions/{session['id']}", headers=admin_headers).status_code == 200
+
+
+def test_session_is_isolated_between_users(client: TestClient, admin_headers, user_headers):
+    agent = create_agent(client, admin_headers)
+    session = create_session(client, admin_headers, agent["id"])
+    response = client.get(f"/api/sessions/{session['id']}", headers=user_headers)
+    assert response.status_code == 403
+
+
+def test_close_session(client: TestClient, admin_headers):
+    agent = create_agent(client, admin_headers)
+    session = create_session(client, admin_headers, agent["id"])
+    response = client.post(f"/api/sessions/{session['id']}/close", headers=admin_headers)
+    assert response.json()["status"] == "closed"
+
+
+def test_send_message_returns_veadk_result(client: TestClient, admin_headers):
+    agent = create_agent(client, admin_headers)
+    session = create_session(client, admin_headers, agent["id"])
+    response = client.post(f"/api/sessions/{session['id']}/messages", headers=admin_headers, json={"content": "你好"})
+    assert response.status_code == 200
+    assert response.json()["role"] == "assistant"
+    assert response.json()["status"] == "final"
+    memories = client.get(f"/api/agents/{agent['id']}/memories", headers=admin_headers).json()
+    assert memories["total"] == 1
+    assert memories["items"][0]["source"] == "auto"
+
+
+def test_message_history_contains_user_and_assistant(client: TestClient, admin_headers):
+    agent = create_agent(client, admin_headers)
+    session = create_session(client, admin_headers, agent["id"])
+    client.post(f"/api/sessions/{session['id']}/messages", headers=admin_headers, json={"content": "历史"})
+    response = client.get(f"/api/sessions/{session['id']}/messages", headers=admin_headers)
+    roles = [item["role"] for item in response.json()["items"]]
+    assert roles == ["assistant", "user"]
+
+
+def test_execution_trace_and_tool_call_are_recorded(client: TestClient, admin_headers):
+    agent = create_agent(client, admin_headers)
+    session = create_session(client, admin_headers, agent["id"])
+    client.post(f"/api/sessions/{session['id']}/messages", headers=admin_headers, json={"content": "轨迹"})
+    response = client.get(f"/api/sessions/{session['id']}/traces", headers=admin_headers)
+    trace = response.json()["items"][0]
+    assert trace["status"] == "success"
+    assert trace["tool_calls"][0]["tool_name"] == "stub_tool"
+
+
+def test_token_usage_is_recorded(client: TestClient, admin_headers):
+    agent = create_agent(client, admin_headers)
+    session = create_session(client, admin_headers, agent["id"])
+    client.post(f"/api/sessions/{session['id']}/messages", headers=admin_headers, json={"content": "统计"})
+    usage = client.get("/api/audit/token-usage", headers=admin_headers).json()
+    assert usage["total"] == 1
+    assert usage["items"][0]["total_tokens"] == 15
+
+
+def test_closed_session_rejects_new_message(client: TestClient, admin_headers):
+    agent = create_agent(client, admin_headers)
+    session = create_session(client, admin_headers, agent["id"])
+    client.post(f"/api/sessions/{session['id']}/close", headers=admin_headers)
+    response = client.post(f"/api/sessions/{session['id']}/messages", headers=admin_headers, json={"content": "继续"})
+    assert response.status_code == 422
+
+
+def test_runtime_failure_is_explicit(client: TestClient, admin_headers):
+    agent = create_agent(client, admin_headers)
+    session = create_session(client, admin_headers, agent["id"])
+    client.app.state.runtime = StubRuntime(fail=True)
+    response = client.post(f"/api/sessions/{session['id']}/messages", headers=admin_headers, json={"content": "失败"})
+    assert response.status_code == 500
+    assert response.json()["error"]["code"] == "RUNTIME_ERROR"
+
+
+def test_upload_attachment_creates_message(client: TestClient, admin_headers):
+    agent = create_agent(client, admin_headers)
+    session = create_session(client, admin_headers, agent["id"])
+    response = client.post(f"/api/sessions/{session['id']}/attachments", headers=admin_headers, files={"file": ("a.txt", b"file", "text/plain")})
+    assert response.status_code == 201
+    assert response.json()["attachments"][0]["filename"] == "a.txt"
+
+
+def test_interrupt_without_running_returns_422(client: TestClient, admin_headers):
+    agent = create_agent(client, admin_headers)
+    session = create_session(client, admin_headers, agent["id"])
+    response = client.post(f"/api/sessions/{session['id']}/interrupt", headers=admin_headers)
+    assert response.status_code == 422

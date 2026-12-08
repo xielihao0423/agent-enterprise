@@ -1,0 +1,181 @@
+import asyncio
+from dataclasses import dataclass, field
+from typing import Any, Callable, Protocol
+
+from app.config import Settings, get_settings
+from app.errors import APIError
+
+
+@dataclass(slots=True)
+class RuntimeRequest:
+    agent_id: int
+    session_id: int
+    user_id: str
+    message_id: str
+    query: str
+    instruction: str
+    prompt: str
+    history: list[dict[str, str]] = field(default_factory=list)
+    model_provider: str = ""
+    model_name: str = ""
+    api_key: str = ""
+    base_url: str = ""
+    temperature: float = 0.7
+    max_tokens: int = 2048
+    top_p: float = 0.9
+    interrupt_event: Any = None
+    resume_prefix: str = ""
+
+
+@dataclass(slots=True)
+class RuntimeResult:
+    content: str
+    events: list[dict[str, Any]] = field(default_factory=list)
+    tool_calls: list[dict[str, Any]] = field(default_factory=list)
+    token_usage: dict[str, int] = field(default_factory=dict)
+
+
+class RuntimeClient(Protocol):
+    def generate_reply(
+        self,
+        request: RuntimeRequest,
+        on_event: Callable[[dict[str, Any]], None] | None = None,
+    ) -> RuntimeResult:
+        ...
+
+
+class RuntimeInterrupted(Exception):
+    pass
+
+
+def _extract_content(result: Any) -> str:
+    for attribute in ("content", "final_output", "output", "text"):
+        value = getattr(result, attribute, None)
+        if isinstance(value, str) and value:
+            return value
+    if isinstance(result, str):
+        return result
+    raise APIError("RUNTIME_ERROR", "veadk Runner 未返回可用的文本结果", 500)
+
+
+def _extract_usage(result: Any) -> dict[str, int]:
+    usage = getattr(result, "usage", None)
+    if isinstance(usage, dict):
+        return {
+            "prompt_tokens": int(usage.get("prompt_tokens", 0)),
+            "completion_tokens": int(usage.get("completion_tokens", 0)),
+            "total_tokens": int(usage.get("total_tokens", 0)),
+        }
+    metadata = getattr(result, "usage_metadata", None)
+    if metadata is not None:
+        prompt = int(getattr(metadata, "prompt_token_count", 0) or 0)
+        completion = int(getattr(metadata, "candidates_token_count", 0) or getattr(metadata, "completion_token_count", 0) or 0)
+        return {"prompt_tokens": prompt, "completion_tokens": completion, "total_tokens": prompt + completion}
+    return {}
+
+
+def _event_text(event: Any) -> str:
+    content = getattr(event, "content", None)
+    if isinstance(content, str):
+        return content
+    parts = getattr(content, "parts", None) or []
+    texts: list[str] = []
+    for part in parts:
+        text = getattr(part, "text", None)
+        if text and not getattr(part, "thought", False):
+            texts.append(text)
+    return "".join(texts)
+
+
+class VeadkRuntime:
+    """The only production runtime. It never falls back to another engine."""
+
+    def __init__(self, settings: Settings | None = None):
+        self.settings = settings or get_settings()
+
+    def generate_reply(
+        self,
+        request: RuntimeRequest,
+        on_event: Callable[[dict[str, Any]], None] | None = None,
+    ) -> RuntimeResult:
+        try:
+            from veadk import Agent, Runner
+        except Exception as exc:  # dependency or import errors are explicit
+            raise APIError("RUNTIME_ERROR", "veadk 运行时不可用", 500, str(exc)) from exc
+
+        if request.interrupt_event is not None and request.interrupt_event.is_set():
+            raise RuntimeInterrupted()
+
+        agent_kwargs: dict[str, Any] = {
+            "name": f"agent-{request.agent_id}",
+            "instruction": request.instruction,
+        }
+        if request.model_name:
+            # ARK and OpenAI both use LiteLLM's OpenAI-compatible provider.
+            agent_kwargs.update(
+                {
+                    "model_name": request.model_name,
+                    "model_provider": "openai",
+                    "model_api_base": request.base_url,
+                    "model_api_key": request.api_key,
+                    "model_extra_config": {
+                        "extra_body": {
+                            "temperature": request.temperature,
+                            "max_tokens": request.max_tokens,
+                            "top_p": request.top_p,
+                        }
+                    },
+                }
+            )
+        agent = Agent(**agent_kwargs)
+        runner = Runner(agent=agent, app_name=self.settings.veadk_app_name)
+        try:
+            from google.adk.agents import RunConfig
+            from google.genai import types
+        except Exception as exc:
+            raise APIError("RUNTIME_ERROR", "veadk 运行时依赖不完整", 500, type(exc).__name__) from exc
+
+        new_message = types.Content(role="user", parts=[types.Part(text=request.prompt)])
+        run_config = RunConfig(max_llm_calls=100)
+        usage: dict[str, int] = {}
+
+        async def execute() -> tuple[str, dict[str, int]]:
+            final_output = ""
+            async for event in runner.run_async(
+                user_id=request.user_id,
+                session_id=str(request.session_id),
+                new_message=new_message,
+                run_config=run_config,
+            ):
+                if request.interrupt_event is not None and request.interrupt_event.is_set():
+                    raise RuntimeInterrupted()
+                event_usage = _extract_usage(event)
+                if event_usage:
+                    usage.clear()
+                    usage.update(event_usage)
+                text = _event_text(event)
+                if text:
+                    final_output = text
+                    if on_event:
+                        on_event({"type": "message_draft", "message_id": request.message_id, "content": text})
+            return final_output, usage
+
+        try:
+            content, event_usage = asyncio.run(execute())
+        except RuntimeInterrupted:
+            raise
+        except APIError:
+            raise
+        except Exception as exc:
+            raise APIError("RUNTIME_ERROR", "veadk 推理失败", 500, type(exc).__name__) from exc
+        if not content:
+            raise APIError("RUNTIME_ERROR", "veadk Runner 未返回文本结果", 500)
+        if not event_usage:
+            # Provider metadata is preferred. This deterministic fallback keeps
+            # token accounting observable when an event does not carry usage.
+            event_usage = {
+                "prompt_tokens": max(1, len(request.prompt) // 4),
+                "completion_tokens": max(1, len(content) // 4),
+            }
+            event_usage["total_tokens"] = event_usage["prompt_tokens"] + event_usage["completion_tokens"]
+        return RuntimeResult(content=content, token_usage=event_usage)
