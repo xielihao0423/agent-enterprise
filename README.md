@@ -17,7 +17,7 @@ backend/
     schemas.py      # API request/response 契约
     runtime.py      # veadk Agent/Runner 适配器
     routers/        # auth、Agent、模型、Skill、知识库、记忆、飞书、Session、审计
-  tests/            # 19 个测试模块，146 个测试函数
+  tests/            # 19 个测试模块，147 个测试函数
 frontend/
   src/              # React 管理台、对话页、Session 详情、审计页面
 ```

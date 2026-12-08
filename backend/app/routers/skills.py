@@ -40,25 +40,56 @@ def _coerce_value(value: str) -> Any:
 def _parse_skill_markdown(text: str) -> tuple[dict[str, Any], str]:
     """Parse the small YAML-like front matter used by Skill.md files.
 
-    The parser intentionally supports only flat scalars and arrays. Nested
-    Skill metadata is not needed for safe display and keeping this parser tiny
-    avoids trusting arbitrary YAML.
+    The parser intentionally supports flat scalars, arrays, and block scalars.
+    Nested Skill metadata is not needed for safe display and keeping this
+    parser tiny avoids trusting arbitrary YAML.
     """
     metadata: dict[str, Any] = {}
-    if text.startswith("---"):
-        lines = text.splitlines()
-        end = next((index for index, line in enumerate(lines[1:], start=1) if line.strip() == "---"), None)
-        if end is not None:
-            for line in lines[1:end]:
-                if ":" not in line or line.lstrip().startswith(("-", "#")):
+    if not text.startswith("---"):
+        return metadata, text.strip()
+
+    lines = text.splitlines()
+    end = next((index for index, line in enumerate(lines[1:], start=1) if line.strip() == "---"), None)
+    if end is None:
+        return metadata, text.strip()
+
+    index = 1
+    while index < end:
+        line = lines[index]
+        index += 1
+        if not line.strip() or line.lstrip().startswith(("-", "#")) or ":" not in line:
+            continue
+        raw_key, value = line.split(":", 1)
+        key = raw_key.strip()
+        value = value.strip()
+        if not key:
+            continue
+
+        block_mode = value.rstrip("+-")
+        if block_mode in {"|", ">"}:
+            base_indent = len(raw_key) - len(raw_key.lstrip())
+            block_lines: list[str] = []
+            while index < end:
+                candidate = lines[index]
+                if not candidate.strip():
+                    block_lines.append("")
+                    index += 1
                     continue
-                key, value = line.split(":", 1)
-                key = key.strip()
-                if key:
-                    metadata[key] = _coerce_value(value)
-            text_body = "\n".join(lines[end + 1 :]).strip()
-            return metadata, text_body
-    return metadata, text.strip()
+                candidate_indent = len(candidate) - len(candidate.lstrip())
+                if candidate_indent <= base_indent:
+                    break
+                block_lines.append(candidate)
+                index += 1
+            while block_lines and not block_lines[-1].strip():
+                block_lines.pop()
+            values = [item.strip() for item in block_lines if item.strip()]
+            metadata[key] = "\n".join(values) if block_mode == "|" else " ".join(values)
+            continue
+
+        metadata[key] = _coerce_value(value)
+
+    text_body = "\n".join(lines[end + 1 :]).strip()
+    return metadata, text_body
 
 
 def _skill_identity(path: Path, text: str, metadata: dict[str, Any]) -> tuple[str, str, str]:

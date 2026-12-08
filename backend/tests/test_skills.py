@@ -17,7 +17,8 @@ def write_skill(root: Path, name: str, *, content: str | None = None, descriptio
     (directory / "SKILL.md").write_text(
         "---\n"
         f'name: {name}\n'
-        f'description: {description}\n'
+        'description: |\n'
+        f'  {description}\n'
         "version: 1.2.0\n"
         "author: agent-ent\n"
         "allowed-tools: [kb_search, doc_parse]\n"
@@ -90,6 +91,7 @@ def test_skill_detail_exposes_metadata_and_files(client: TestClient, admin_heade
     detail = response.json()
     assert detail["relative_dir"] == "unique-one"
     assert detail["source_dir"] == str(ROOT_ONE)
+    assert detail["metadata"]["description"] == "测试技能"
     assert detail["metadata"]["author"] == "agent-ent"
     assert detail["metadata"]["allowedTools"] == ["kb_search", "doc_parse"]
     assert detail["files"][0]["path"] == "SKILL.md"
@@ -119,3 +121,23 @@ def test_skillhub_not_configured_is_explicit(client: TestClient, admin_headers):
     response = client.post("/api/skills/search", headers=admin_headers, json={"query": "test"})
     assert response.status_code == 200
     assert response.json()["configured"] is False
+
+
+def test_parse_multiline_skill_front_matter():
+    from app.routers.skills import _parse_skill_markdown
+
+    metadata, body = _parse_skill_markdown(
+        "---\n"
+        "name: folded-skill\n"
+        "description: >-\n"
+        "  第一行描述\n"
+        "  第二行描述\n"
+        "allowed-tools: [demo_tool]\n"
+        "---\n"
+        "# folded-skill\n"
+        "正文内容\n"
+    )
+    assert metadata["name"] == "folded-skill"
+    assert metadata["description"] == "第一行描述 第二行描述"
+    assert metadata["allowed-tools"] == ["demo_tool"]
+    assert body == "# folded-skill\n正文内容"
