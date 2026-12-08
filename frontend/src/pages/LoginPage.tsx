@@ -1,7 +1,8 @@
 import { useState } from 'react';
+import { ShieldCheck } from 'lucide-react';
 import type { User } from '../types';
 import { login } from '../lib/api';
-import { ErrorText, Field } from '../components/ui';
+import { ErrorText } from '../components/ui';
 
 export default function LoginPage({ onLogin }: { onLogin: (user: User) => void }) {
   const [username, setUsername] = useState('admin');
@@ -23,22 +24,33 @@ export default function LoginPage({ onLogin }: { onLogin: (user: User) => void }
   }
 
   return (
-    <div className="grid min-h-full place-items-center p-6">
-      <form onSubmit={submit} className="w-full max-w-sm space-y-4 app-card">
-        <div>
-          <h1 className="text-2xl font-semibold">登录私有化控制台</h1>
-          <p className="text-sm text-muted">单租户部署 · veadk-python 1.1.28 · SQLite 默认运行</p>
-        </div>
-        <Field label="用户名">
-          <input className="app-input" value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" required />
-        </Field>
-        <Field label="密码">
-          <input className="app-input" type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" required />
-        </Field>
-        <ErrorText error={error} />
-        <button className="app-primary w-full" disabled={loading}>{loading ? '登录中…' : '登录'}</button>
-        <p className="text-xs text-muted">密码使用 PBKDF2-SHA256 存储，接口使用 JWT 鉴权。</p>
-      </form>
+    <div className="grid min-h-screen place-items-center bg-canvas p-6">
+      <div className="grid w-full max-w-[860px] overflow-hidden rounded-card border border-line bg-white shadow-modal md:min-h-[460px] md:grid-cols-[260px_1fr]">
+        <aside className="bg-sidebar p-9 text-white">
+          <span className="grid h-[42px] w-[42px] place-items-center rounded-[10px] bg-brand font-bold">AE</span>
+          <div className="mt-3.5 text-sm font-semibold">agent-ent</div>
+          <div className="text-[11px] text-slate-400">企业级 Agent 管理平台</div>
+        </aside>
+        <form onSubmit={submit} className="grid content-end gap-3.5 p-9">
+          <div>
+            <h1 className="text-2xl font-semibold tracking-tight">登录控制台</h1>
+            <p className="mt-1.5 text-[13px] text-muted">统一管理 Agent、知识库、会话与协作能力</p>
+          </div>
+          <label className="grid gap-1.5 text-[13px] font-semibold text-ink700">
+            用户名
+            <input className="app-input" value={username} onChange={(event) => setUsername(event.target.value)} autoComplete="username" required />
+          </label>
+          <label className="grid gap-1.5 text-[13px] font-semibold text-ink700">
+            密码
+            <input className="app-input" type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="current-password" required />
+          </label>
+          <div className="flex items-center gap-2 text-[11px] font-semibold text-success">
+            <ShieldCheck size={16} /> 安全登录
+          </div>
+          <ErrorText error={error} />
+          <button className="app-primary w-full" disabled={loading}>{loading ? '登录中…' : '登录'}</button>
+        </form>
+      </div>
     </div>
   );
 }

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { api } from '../lib/api';
 import type { ChatMessage, ChatSession, Page, Trace } from '../types';
-import { Empty, ErrorText, Panel, StatusPill } from '../components/ui';
+import { Empty, ErrorText, PageHeader, Panel, StatusPill } from '../components/ui';
 
 export default function SessionDetailPage() {
   const { id } = useParams();
@@ -21,13 +21,15 @@ export default function SessionDetailPage() {
   useEffect(() => { void load().catch((err) => setError(err instanceof Error ? err.message : '加载失败')); }, [load]);
 
   return (
-    <div className="grid gap-6 lg:grid-cols-2">
+    <div className="mx-auto w-full max-w-[1320px] px-8 py-7">
+      <PageHeader eyebrow="运维 / Session 详情" title={`Session ${sessionId}`} description="查看消息历史、执行轨迹与工具调用。" />
+      <div className="grid gap-4 xl:grid-cols-2">
       <Panel title={`会话 ${sessionId}`}>
         <ErrorText error={error} />
         {session ? <div className="space-y-2 text-sm"><div className="flex items-center gap-2"><StatusPill status={session.status} /><span className="text-muted">{session.title}</span></div><p className="text-muted">Agent {session.agent_id} · 来源 {session.source}</p></div> : null}
         <div className="mt-4 space-y-3">
           {messages.map((message) => (
-            <article key={message.message_id} className="rounded border p-3" style={{ borderColor: 'var(--brand-color-border)' }}>
+            <article key={message.message_id} className="rounded border border-line p-3">
               <div className="flex items-center justify-between text-xs text-muted"><strong>{message.role}</strong><StatusPill status={message.status} /></div>
               <p className="mt-1 whitespace-pre-wrap text-sm">{message.content}</p>
             </article>
@@ -38,7 +40,7 @@ export default function SessionDetailPage() {
         {traces.length ? (
           <ol className="space-y-4">
             {traces.map((trace) => (
-              <li key={trace.id} className="rounded border p-3" style={{ borderColor: 'var(--brand-color-border)' }}>
+              <li key={trace.id} className="rounded border border-line p-3">
                 <div className="flex items-center justify-between"><strong>Trace {trace.id}</strong><StatusPill status={trace.status} /></div>
                 <p className="text-xs text-muted">{trace.duration_ms}ms · message {trace.message_id}</p>
                 {trace.error ? <p className="mt-2 text-sm text-red-600">{trace.error}</p> : null}
@@ -55,6 +57,7 @@ export default function SessionDetailPage() {
           </ol>
         ) : <Empty title="暂无轨迹" />}
       </Panel>
+      </div>
     </div>
   );
 }

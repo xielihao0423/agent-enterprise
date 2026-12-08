@@ -5,7 +5,7 @@ agent-ent 是面向小团队私有化部署的单租户 Agent 管理平台，统
 ## 架构
 
 - **平台层**：FastAPI + SQLAlchemy 2.0 + Pydantic，默认 SQLite，可通过 `AGENT_ENT_DATABASE_URL` 切换 PostgreSQL。
-- **前端**：React 18 + TypeScript 5 + Vite 5 + Tailwind CSS 3。
+- **前端**：React 18 + TypeScript 5 + Vite 5 + Tailwind CSS 3，采用 240px 深色侧栏、浅灰主区与 Indigo 品牌色的 B 端管理台视觉。
 - **运行时**：唯一推理引擎为 `veadk-python==1.1.28`，`app/runtime.py` 构建 veadk `Agent + Runner`；失败显式返回 `RUNTIME_ERROR`，不做 fake/native/auto 降级。
 - **实时通信**：FastAPI `StreamingResponse` SSE，事件类型为 `message`、`message_draft`、`message_final`、`status`、`error`；草稿与最终消息使用同一个 `message_id`，前端替换展示。
 - **部署**：Docker Compose 后端单 worker，前端 Nginx 静态托管并反代 `/api/`。
@@ -17,7 +17,7 @@ backend/
     schemas.py      # API request/response 契约
     runtime.py      # veadk Agent/Runner 适配器
     routers/        # auth、Agent、模型、Skill、知识库、记忆、飞书、Session、审计
-  tests/            # 19 个测试模块，143 个测试函数
+  tests/            # 19 个测试模块，146 个测试函数
 frontend/
   src/              # React 管理台、对话页、Session 详情、审计页面
 ```
@@ -27,12 +27,24 @@ frontend/
 1. **多 Agent 管理**：创建、编辑、启停、软删除、恢复、复制、purge 物理删除。
 2. **角色文件**：`Agent.md`、`USER.md`、`IDENTITY.md`、`SOUL.md`，修改自动版本快照，支持历史回溯。
 3. **模型配置**：ARK/OpenAI、AES-256-GCM 凭据加密、掩码返回、连接与 Embedding 测试、按 Agent 绑定参数。
-4. **Skill**：平台 CRUD、预置技能、外部审批、本机扫描、显式绑定、启停、版本提示、URL/SkillHub 安装；外部 Skill 正文不进入 system prompt。
+4. **Skill 库**：按顺序扫描本机 Skill 目录、全局同名去重、返回每个目录“发现 / 计入”、支持待审批申请的通过 / 拒绝与 SKILL.md 详情查看；外部 Skill 正文不进入 system prompt。
 5. **知识库**：PDF/DOCX/TXT/MD/CSV 上传、分块、本地哈希或 API Embedding、混合检索、Top-K/阈值绑定、试检索、重建索引。
 6. **长期记忆**：Agent/用户/会话三级作用域，自动或手动写入，按查询相关性注入，可按作用域清理。
 7. **飞书机器人**：App Secret 加密、1:1 Agent 绑定、Webhook/长连接配置、单聊/群聊会话映射、文本与文件/图片附件。
 8. **对话与 Session**：多会话、上下文隔离、消息历史、SSE、中断/续跑/关闭、附件、执行轨迹。
 9. **运维审计**：操作审计、Token 用量、错误统计、请求日志、执行轨迹与工具调用。
+
+## Skill 扫描规则
+
+默认按以下顺序扫描：
+
+1. `~/.agents/skills`
+2. `~/.claude/skills`
+3. `~/.cursor/skills`
+4. `~/.trae/skills`
+5. `~/.codex/skills`
+
+扫描接口会返回每个目录的 `discovered` 与 `accepted`。`discovered` 表示该目录内实际发现的 `SKILL.md` 数量；`accepted` 表示去除全局同名重复后计入 Skill 库的数量。同名 Skill 以先扫描到的目录为准。
 
 ## 本地运行
 
@@ -101,7 +113,8 @@ docker compose up --build -d
 | `AGENT_ENT_SHELL_ENABLED` | 必须为 `false` |
 | `AGENT_ENT_BOOTSTRAP_ADMIN_PASSWORD` | 初始管理员密码 |
 | `AGENT_ENT_BOOTSTRAP_USER_PASSWORD` | 初始普通用户密码 |
-| `AGENT_ENT_SKILL_SCAN_ROOT` | 本机 Skill 扫描目录 |
+| `AGENT_ENT_SKILL_SCAN_ROOT` | 可选单目录覆盖；设置后优先于多目录配置 |
+| `AGENT_ENT_SKILL_SCAN_ROOTS` | JSON 数组形式的有序 Skill 扫描目录，默认 `~/.agents/skills`、`~/.claude/skills`、`~/.cursor/skills`、`~/.trae/skills`、`~/.codex/skills` |
 | `AGENT_ENT_SKILLHUB_BASE_URL` | 可选 SkillHub HTTP 服务地址 |
 
 ## 验证

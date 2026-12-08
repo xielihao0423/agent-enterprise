@@ -1,21 +1,25 @@
 from pathlib import Path
+from typing import Any
 
 import httpx
 from fastapi import APIRouter, Depends
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
-from app.config import Settings, get_settings
+from app.config import Settings, effective_skill_scan_roots, get_settings
 from app.database import get_db
 from app.errors import APIError
 from app.models import Skill, User
 from app.schemas import (
     Page,
     SkillCreate,
+    SkillDetailResponse,
+    SkillDirectoryResponse,
     SkillHubInstallRequest,
     SkillHubSearchRequest,
     SkillInstallURLRequest,
     SkillResponse,
+    SkillScanResponse,
     SkillUpdate,
 )
 from app.security import require_admin
@@ -24,10 +28,142 @@ from app.utils import as_dict, get_object_or_404, page_response, paginate, recor
 router = APIRouter(prefix="/api/skills", tags=["skills"])
 
 
-def serialize_skill(skill: Skill) -> SkillResponse:
+def _coerce_value(value: str) -> Any:
+    value = value.strip().strip('"').strip("'")
+    if value.startswith("[") and value.endswith("]"):
+        return [item.strip().strip('"').strip("'") for item in value[1:-1].split(",") if item.strip()]
+    if value.lower() in {"true", "false"}:
+        return value.lower() == "true"
+    return value
+
+
+def _parse_skill_markdown(text: str) -> tuple[dict[str, Any], str]:
+    """Parse the small YAML-like front matter used by Skill.md files.
+
+    The parser intentionally supports only flat scalars and arrays. Nested
+    Skill metadata is not needed for safe display and keeping this parser tiny
+    avoids trusting arbitrary YAML.
+    """
+    metadata: dict[str, Any] = {}
+    if text.startswith("---"):
+        lines = text.splitlines()
+        end = next((index for index, line in enumerate(lines[1:], start=1) if line.strip() == "---"), None)
+        if end is not None:
+            for line in lines[1:end]:
+                if ":" not in line or line.lstrip().startswith(("-", "#")):
+                    continue
+                key, value = line.split(":", 1)
+                key = key.strip()
+                if key:
+                    metadata[key] = _coerce_value(value)
+            text_body = "\n".join(lines[end + 1 :]).strip()
+            return metadata, text_body
+    return metadata, text.strip()
+
+
+def _skill_identity(path: Path, text: str, metadata: dict[str, Any]) -> tuple[str, str, str]:
+    name = str(metadata.get("name") or metadata.get("slug") or path.parent.name).strip() or path.parent.name
+    description = str(metadata.get("description") or "").strip()
+    if not description:
+        paragraph_lines: list[str] = []
+        for line in _parse_skill_markdown(text)[1].splitlines():
+            if line.startswith("#"):
+                continue
+            if not line.strip() and paragraph_lines:
+                break
+            if line.strip():
+                paragraph_lines.append(line.strip())
+        description = " ".join(paragraph_lines)[:500]
+    version = str(metadata.get("version") or "1.0.0")
+    return name, description, version
+
+
+def _expanded_roots(settings: Settings) -> list[Path]:
+    roots: list[Path] = []
+    seen: set[str] = set()
+    for root in effective_skill_scan_roots(settings):
+        expanded = Path(root).expanduser().resolve()
+        key = str(expanded)
+        if key not in seen:
+            seen.add(key)
+            roots.append(expanded)
+    return roots
+
+
+def _source_info(path: Path, settings: Settings) -> tuple[str, str]:
+    for root in _expanded_roots(settings):
+        try:
+            relative = path.parent.relative_to(root)
+        except ValueError:
+            continue
+        return str(root), str(relative)
+    return "", path.parent.name
+
+
+def serialize_skill(skill: Skill, settings: Settings | None = None) -> SkillResponse:
     data = as_dict(skill)
-    data["upgrade_available"] = skill.latest_version != skill.version
+    source_dir = relative_dir = ""
+    if skill.file_path:
+        path = Path(skill.file_path)
+        source_dir, relative_dir = _source_info(path, settings or get_settings())
+    data.update(
+        {
+            "source_dir": source_dir,
+            "relative_dir": relative_dir,
+            "upgrade_available": skill.latest_version != skill.version,
+        }
+    )
     return SkillResponse.model_validate(data)
+
+
+def _directory_rows(db: Session, settings: Settings, persist: bool) -> tuple[list[SkillDirectoryResponse], list[Skill], list[Skill]]:
+    directories: list[SkillDirectoryResponse] = []
+    seen: set[str] = set()
+    accepted_skills: list[Skill] = []
+    roots = _expanded_roots(settings)
+
+    for root in roots:
+        discovered = accepted = 0
+        if not root.exists() or not root.is_dir():
+            directories.append(SkillDirectoryResponse(path=str(root), exists=False, discovered=0, accepted=0))
+            continue
+        paths = sorted(root.rglob("SKILL.md"), key=lambda item: str(item).lower())
+        for path in paths:
+            discovered += 1
+            try:
+                text = path.read_text(encoding="utf-8", errors="replace")
+            except Exception:
+                continue
+            metadata, _body = _parse_skill_markdown(text)
+            name, description, version = _skill_identity(path, text, metadata)
+            key = name.casefold()
+            if key in seen:
+                continue
+            seen.add(key)
+            accepted += 1
+            if not persist:
+                continue
+            existing = db.scalar(select(Skill).where(Skill.name == name))
+            if existing is not None and existing.source_type != "local":
+                continue
+            if existing is None:
+                existing = Skill(name=name, source_type="local", status="enabled")
+                db.add(existing)
+            existing.description = description
+            existing.version = version
+            existing.latest_version = version
+            existing.source_type = "local"
+            existing.status = "enabled"
+            existing.requires_approval = False
+            existing.file_path = str(path)
+            existing.content = text
+            accepted_skills.append(existing)
+        directories.append(SkillDirectoryResponse(path=str(root), exists=True, discovered=discovered, accepted=accepted))
+
+    if persist and accepted_skills:
+        db.flush()
+    local_skills = list(db.scalars(select(Skill).where(Skill.source_type == "local")).all())
+    return directories, accepted_skills, local_skills
 
 
 @router.get("", response_model=Page[SkillResponse])
@@ -36,9 +172,10 @@ def list_skills(
     status: str | None = None,
     keyword: str | None = None,
     page: int = 1,
-    page_size: int = 20,
+    page_size: int = 100,
     db: Session = Depends(get_db),
     user: User = Depends(require_admin),
+    settings: Settings = Depends(get_settings),
 ):
     query = db.query(Skill)
     if source_type:
@@ -46,12 +183,94 @@ def list_skills(
     if status:
         query = query.where(Skill.status == status)
     if keyword:
-        query = query.where(or_(Skill.name.ilike(f"%{keyword}%"), Skill.description.ilike(f"%{keyword}%")))
-    return page_response(paginate(query, page, page_size), serialize_skill)
+        query = query.where(
+            or_(
+                Skill.name.ilike(f"%{keyword}%"),
+                Skill.description.ilike(f"%{keyword}%"),
+                Skill.file_path.ilike(f"%{keyword}%"),
+            )
+        )
+    return page_response(paginate(query, page, page_size), lambda item: serialize_skill(item, settings))
+
+
+@router.get("/directories", response_model=SkillScanResponse)
+def skill_directories(
+    db: Session = Depends(get_db),
+    user: User = Depends(require_admin),
+    settings: Settings = Depends(get_settings),
+):
+    directories, _accepted, local_skills = _directory_rows(db, settings, persist=False)
+    return SkillScanResponse(
+        directories=directories,
+        total=sum(item.accepted for item in directories),
+        existing_directories=sum(1 for item in directories if item.exists),
+        skills=[serialize_skill(item, settings) for item in local_skills],
+    )
+
+
+@router.post("/scan", response_model=SkillScanResponse)
+def scan_local_skills(
+    db: Session = Depends(get_db),
+    user: User = Depends(require_admin),
+    settings: Settings = Depends(get_settings),
+):
+    directories, accepted, local_skills = _directory_rows(db, settings, persist=True)
+    record_audit(
+        db,
+        user.username,
+        "scan",
+        "skill",
+        "directories",
+        {"count": len(accepted), "directories": [item.model_dump() for item in directories]},
+    )
+    db.commit()
+    return SkillScanResponse(
+        directories=directories,
+        total=sum(item.accepted for item in directories),
+        existing_directories=sum(1 for item in directories if item.exists),
+        skills=[serialize_skill(item, settings) for item in local_skills],
+    )
+
+
+@router.get("/{skill_id}", response_model=SkillDetailResponse)
+def get_skill(
+    skill_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_admin),
+    settings: Settings = Depends(get_settings),
+):
+    skill = get_object_or_404(db, Skill, skill_id)
+    base = serialize_skill(skill, settings).model_dump()
+    path = Path(skill.file_path) if skill.file_path else None
+    metadata, _body = _parse_skill_markdown(skill.content)
+    if "allowed-tools" in metadata and "allowedTools" not in metadata:
+        metadata["allowedTools"] = metadata.pop("allowed-tools")
+    files: list[dict[str, Any]] = []
+    size = 0
+    if path is not None and path.exists() and path.parent.is_dir():
+        for item in sorted(path.parent.rglob("*")):
+            if not item.is_file():
+                continue
+            try:
+                item_size = item.stat().st_size
+            except OSError:
+                continue
+            size += item_size
+            files.append({"path": str(item.relative_to(path.parent)), "size": item_size})
+            if len(files) >= 200:
+                break
+    if not size and path is not None and path.exists():
+        size = path.stat().st_size
+    return SkillDetailResponse(**base, skill_md=skill.content, metadata=metadata, size=size, files=files)
 
 
 @router.post("", response_model=SkillResponse, status_code=201)
-def create_skill(payload: SkillCreate, db: Session = Depends(get_db), user: User = Depends(require_admin)):
+def create_skill(
+    payload: SkillCreate,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_admin),
+    settings: Settings = Depends(get_settings),
+):
     if payload.source_type == "preset":
         raise APIError("FORBIDDEN", "预置 Skill 只能由系统初始化", 403)
     skill = Skill(**payload.model_dump())
@@ -62,7 +281,7 @@ def create_skill(payload: SkillCreate, db: Session = Depends(get_db), user: User
     db.flush()
     record_audit(db, user.username, "create", "skill", skill.id, {"name": skill.name})
     db.commit()
-    return serialize_skill(skill)
+    return serialize_skill(skill, settings)
 
 
 @router.put("/{skill_id}", response_model=SkillResponse)
@@ -71,6 +290,7 @@ def update_skill(
     payload: SkillUpdate,
     db: Session = Depends(get_db),
     user: User = Depends(require_admin),
+    settings: Settings = Depends(get_settings),
 ):
     skill = get_object_or_404(db, Skill, skill_id)
     values = payload.model_dump(exclude_unset=True)
@@ -80,7 +300,7 @@ def update_skill(
         setattr(skill, field, value)
     record_audit(db, user.username, "update", "skill", skill.id, {"fields": list(values)})
     db.commit()
-    return serialize_skill(skill)
+    return serialize_skill(skill, settings)
 
 
 @router.delete("/{skill_id}", status_code=204)
@@ -91,34 +311,6 @@ def delete_skill(skill_id: int, db: Session = Depends(get_db), user: User = Depe
     record_audit(db, user.username, "delete", "skill", skill_id, {})
     db.delete(skill)
     db.commit()
-
-
-@router.post("/scan", response_model=list[SkillResponse])
-def scan_local_skills(
-    db: Session = Depends(get_db),
-    user: User = Depends(require_admin),
-    settings: Settings = Depends(get_settings),
-):
-    root = Path(settings.skill_scan_root)
-    if not root.exists() or not root.is_dir():
-        raise APIError("NOT_FOUND", "本机 Skill 目录不存在", 404)
-    found: list[Skill] = []
-    for path in root.rglob("SKILL.md"):
-        text = path.read_text(encoding="utf-8", errors="replace")
-        first_heading = next((line[2:].strip() for line in text.splitlines() if line.startswith("# ")), path.parent.name)
-        existing = db.scalar(select(Skill).where(Skill.name == first_heading, Skill.source_type == "local"))
-        if existing:
-            existing.file_path = str(path)
-            existing.content = text
-            found.append(existing)
-            continue
-        skill = Skill(name=first_heading, description="本机扫描发现的 Skill", source_type="local", status="enabled", file_path=str(path), content=text)
-        db.add(skill)
-        db.flush()
-        found.append(skill)
-    record_audit(db, user.username, "scan", "skill", "directory", {"count": len(found)})
-    db.commit()
-    return [serialize_skill(item) for item in found]
 
 
 @router.post("/install-url", response_model=SkillResponse, status_code=201)
@@ -148,7 +340,7 @@ def install_from_url(
     db.flush()
     record_audit(db, user.username, "install_url", "skill", skill.id, {"url": payload.url})
     db.commit()
-    return serialize_skill(skill)
+    return serialize_skill(skill, settings)
 
 
 @router.post("/search")
@@ -204,17 +396,36 @@ def install_from_skillhub(
     db.flush()
     record_audit(db, user.username, "install_skillhub", "skill", skill.id, {"skill_id": payload.skill_id})
     db.commit()
-    return serialize_skill(skill)
+    return serialize_skill(skill, settings)
 
 
-@router.post("/{skill_id}/approve", response_model=SkillResponse)
-def approve_skill(skill_id: int, db: Session = Depends(get_db), user: User = Depends(require_admin)):
+def _review_skill(skill_id: int, db: Session, user: User, approved: bool) -> Skill:
     skill = get_object_or_404(db, Skill, skill_id)
     if not skill.requires_approval:
         raise APIError("VALIDATION_ERROR", "该 Skill 不需要审批", 422)
     if skill.status != "pending":
         raise APIError("VALIDATION_ERROR", "仅 pending 状态的 Skill 可以审批", 422)
-    skill.status = "enabled"
-    record_audit(db, user.username, "approve_skill", "skill", skill.id, {"name": skill.name})
+    skill.status = "enabled" if approved else "disabled"
+    record_audit(db, user.username, "approve_skill" if approved else "reject_skill", "skill", skill.id, {"name": skill.name})
     db.commit()
-    return serialize_skill(skill)
+    return skill
+
+
+@router.post("/{skill_id}/approve", response_model=SkillResponse)
+def approve_skill(
+    skill_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_admin),
+    settings: Settings = Depends(get_settings),
+):
+    return serialize_skill(_review_skill(skill_id, db, user, True), settings)
+
+
+@router.post("/{skill_id}/reject", response_model=SkillResponse)
+def reject_skill(
+    skill_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_admin),
+    settings: Settings = Depends(get_settings),
+):
+    return serialize_skill(_review_skill(skill_id, db, user, False), settings)

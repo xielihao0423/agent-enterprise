@@ -179,9 +179,38 @@ class SkillResponse(BaseModel):
     is_preset: bool
     requires_approval: bool
     install_url: str
+    file_path: str
+    source_dir: str
+    relative_dir: str
     upgrade_available: bool
     created_at: datetime
     updated_at: datetime
+
+
+class SkillDirectoryResponse(BaseModel):
+    path: str
+    exists: bool
+    discovered: int
+    accepted: int
+
+
+class SkillScanResponse(BaseModel):
+    directories: list[SkillDirectoryResponse]
+    total: int
+    existing_directories: int
+    skills: list[SkillResponse]
+
+
+class SkillFileResponse(BaseModel):
+    path: str
+    size: int
+
+
+class SkillDetailResponse(SkillResponse):
+    skill_md: str
+    metadata: dict[str, Any]
+    size: int
+    files: list[SkillFileResponse]
 
 
 class SkillInstallURLRequest(BaseModel):

@@ -89,3 +89,23 @@ def test_agent_validation_error(client: TestClient, admin_headers):
     response = client.post("/api/agents", headers=admin_headers, json={"name": "", "description": ""})
     assert response.status_code == 422
     assert response.json()["error"]["code"] == "VALIDATION_ERROR"
+
+
+def test_agent_binding_read_endpoints(client: TestClient, admin_headers):
+    from tests.conftest import create_session
+    agent = create_agent(client, admin_headers, "绑定读取")
+    model = create_model(client, admin_headers, "绑定读取模型")
+    skill = client.post("/api/skills", headers=admin_headers, json={"name": "绑定读取技能", "description": "测试"}).json()
+    kb = client.post("/api/knowledge-bases", headers=admin_headers, json={"name": "绑定读取知识库", "description": "测试", "embedding_mode": "local_hash"}).json()
+
+    assert client.get(f"/api/agents/{agent['id']}/model-binding", headers=admin_headers).json() is None
+    assert client.get(f"/api/agents/{agent['id']}/skill-bindings", headers=admin_headers).json() == []
+    assert client.get(f"/api/agents/{agent['id']}/kb-bindings", headers=admin_headers).json() == []
+
+    client.put(f"/api/agents/{agent['id']}/model-binding", headers=admin_headers, json={"model_id": model["id"], "temperature": 0.2, "max_tokens": 4096, "top_p": 0.9})
+    client.put(f"/api/agents/{agent['id']}/skill-bindings", headers=admin_headers, json={"skill_ids": [skill["id"]]})
+    client.put(f"/api/agents/{agent['id']}/kb-bindings", headers=admin_headers, json={"bindings": [{"knowledge_base_id": kb["id"], "top_k": 8, "score_threshold": 0.72, "status": "enabled"}]})
+
+    assert client.get(f"/api/agents/{agent['id']}/model-binding", headers=admin_headers).json()["model_id"] == model["id"]
+    assert client.get(f"/api/agents/{agent['id']}/skill-bindings", headers=admin_headers).json()[0]["skill_id"] == skill["id"]
+    assert client.get(f"/api/agents/{agent['id']}/kb-bindings", headers=admin_headers).json()[0]["knowledge_base_id"] == kb["id"]

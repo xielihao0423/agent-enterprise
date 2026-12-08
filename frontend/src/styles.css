@@ -3,76 +3,61 @@
 @tailwind utilities;
 
 :root {
-  --brand-color-primary: #d24b1f;
-  --brand-color-primary-bg: #fff6f0;
-  --brand-color-primary-hover: #de7045;
-  --brand-color-primary-active: #ab3211;
-  --brand-color-success: #3d8f4f;
-  --brand-color-warning: #faad14;
-  --brand-color-error: #ff4d4f;
-  --brand-color-text: #352a22;
-  --brand-color-text-secondary: #6a5f4f;
-  --brand-color-bg-layout: #f6ebc7;
-  --brand-color-bg-container: #fff4cf;
-  --brand-color-border: #ddd2b1;
-  --brand-font-family: Inter, system-ui, -apple-system, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif;
-  --brand-font-family-code: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
-  --brand-border-radius: 8px;
+  --brand-600: #4f46e5;
+  --brand-700: #4338ca;
+  --page-bg: #f8fafc;
+  --card-border: #e2e8f0;
+  --card-divider: #f1f5f9;
+  --sidebar-bg: #0f172a;
 }
 
 html,
 body,
 #root {
-  height: 100%;
+  min-height: 100%;
 }
 
 body {
   margin: 0;
-  background: var(--brand-color-bg-layout);
-  color: var(--brand-color-text);
-  font-family: var(--brand-font-family);
+  background: var(--page-bg);
+  color: #0f172a;
+  font-family: system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Helvetica Neue', Arial, sans-serif;
+  font-size: 14px;
+  line-height: 1.5;
+  letter-spacing: -0.01em;
+  -webkit-font-smoothing: antialiased;
 }
 
-.app-card {
-  @apply rounded border bg-white/90 p-4 shadow-sm;
-  border-color: var(--brand-color-border);
-}
-
-.app-input,
-.app-select,
-.app-textarea {
-  @apply w-full rounded border px-3 py-2 text-sm outline-none;
-  border-color: var(--brand-color-border);
-}
-
-.app-primary {
-  @apply rounded px-4 py-2 text-sm font-semibold text-white transition;
-  background: var(--brand-color-primary);
-}
-.app-primary:hover {
-  background: var(--brand-color-primary-hover);
-}
-.app-ghost {
-  @apply rounded border px-4 py-2 text-sm transition;
-  border-color: var(--brand-color-border);
-}
-.app-danger {
-  @apply rounded border px-4 py-2 text-sm font-semibold text-white transition;
-  background: var(--brand-color-error);
-}
-
-.pill {
-  @apply inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium;
-}
-.pill-good {
-  background: #e5f4e7;
-  color: var(--brand-color-success);
-}
-.pill-warning {
-  background: #fffbe6;
-  color: #8a6d1d;
-}
-.pill-error {
-  background: #fff2f0;
-  color: var(--brand-color-error);
+@layer components {
+  .app-card {
+    @apply rounded-card border border-line bg-white shadow-card;
+  }
+  .app-input,
+  .app-select,
+  .app-textarea {
+    @apply w-full rounded border border-line bg-white px-3 py-2 text-sm text-ink outline-none placeholder:text-muted;
+  }
+  .app-input:focus,
+  .app-select:focus,
+  .app-textarea:focus {
+    @apply border-brand/50 ring-[3px] ring-brand/15;
+  }
+  .app-primary {
+    @apply inline-flex min-h-8 items-center justify-center gap-1.5 rounded bg-brand px-3.5 text-[13px] font-semibold text-white transition hover:bg-brand-hover disabled:opacity-60;
+  }
+  .app-ghost {
+    @apply inline-flex min-h-8 items-center justify-center gap-1.5 rounded border border-line bg-white px-3.5 text-[13px] font-semibold text-ink700 transition hover:bg-canvas disabled:opacity-60;
+  }
+  .app-danger {
+    @apply inline-flex min-h-8 items-center justify-center gap-1.5 rounded border border-danger/40 bg-white px-3.5 text-[13px] font-semibold text-danger transition hover:bg-dangerBg disabled:opacity-60;
+  }
+  .pill {
+    @apply inline-flex min-h-5 items-center rounded-badge px-2 text-[10px] font-bold tracking-wide whitespace-nowrap;
+  }
+  .pill-good { @apply bg-successBg text-success; }
+  .pill-warning { @apply bg-warningBg text-warning; }
+  .pill-error { @apply bg-dangerBg text-danger; }
+  .pill-info { @apply bg-infoBg text-info; }
+  .pill-violet { @apply bg-violetBg text-violet; }
+  .pill-neutral { @apply bg-canvas text-ink600; }
 }

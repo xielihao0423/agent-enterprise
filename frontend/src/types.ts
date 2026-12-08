@@ -50,6 +50,14 @@ export interface ModelConfig {
   status: string;
 }
 
+export interface AgentModelBinding {
+  agent_id: number;
+  model_id: number;
+  temperature: number;
+  max_tokens: number;
+  top_p: number;
+}
+
 export interface Skill {
   id: number;
   name: string;
@@ -59,7 +67,40 @@ export interface Skill {
   source_type: string;
   status: string;
   is_preset: boolean;
+  requires_approval: boolean;
+  install_url: string;
+  file_path: string;
+  source_dir: string;
+  relative_dir: string;
   upgrade_available: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SkillDirectory {
+  path: string;
+  exists: boolean;
+  discovered: number;
+  accepted: number;
+}
+
+export interface SkillScan {
+  directories: SkillDirectory[];
+  total: number;
+  existing_directories: number;
+  skills: Skill[];
+}
+
+export interface SkillFile {
+  path: string;
+  size: number;
+}
+
+export interface SkillDetail extends Skill {
+  skill_md: string;
+  metadata: Record<string, unknown>;
+  size: number;
+  files: SkillFile[];
 }
 
 export interface KnowledgeBase {
@@ -67,6 +108,7 @@ export interface KnowledgeBase {
   name: string;
   description: string;
   embedding_mode: string;
+  embedding_model_id: number | null;
   chunk_size: number;
   overlap: number;
 }

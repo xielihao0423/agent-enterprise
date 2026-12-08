@@ -285,6 +285,35 @@ def restore_role_version(
     return RoleFileResponse(file_type=role_file.file_type, content=role_file.content, version_count=role_file.version_count, updated_at=role_file.updated_at)
 
 
+@router.get("/{agent_id}/model-binding", response_model=AgentModelBindingResponse | None)
+def get_model_binding(agent_id: int, db: Session = Depends(get_db), user: User = Depends(require_admin)):
+    get_object_or_404(db, Agent, agent_id)
+    binding = db.scalar(select(AgentModelBinding).where(AgentModelBinding.agent_id == agent_id))
+    if binding is None:
+        return None
+    return AgentModelBindingResponse(
+        agent_id=binding.agent_id,
+        model_id=binding.model_id,
+        temperature=binding.temperature,
+        max_tokens=binding.max_tokens,
+        top_p=binding.top_p,
+    )
+
+
+@router.get("/{agent_id}/skill-bindings", response_model=list[AgentSkillBindingResponse])
+def get_skill_bindings(agent_id: int, db: Session = Depends(get_db), user: User = Depends(require_admin)):
+    get_object_or_404(db, Agent, agent_id)
+    bindings = db.scalars(select(AgentSkillBinding).where(AgentSkillBinding.agent_id == agent_id)).all()
+    return [AgentSkillBindingResponse(skill_id=item.skill_id, status=item.status, name=item.skill.name) for item in bindings]
+
+
+@router.get("/{agent_id}/kb-bindings", response_model=list[dict])
+def get_kb_bindings(agent_id: int, db: Session = Depends(get_db), user: User = Depends(require_admin)):
+    get_object_or_404(db, Agent, agent_id)
+    bindings = db.scalars(select(AgentKnowledgeBinding).where(AgentKnowledgeBinding.agent_id == agent_id)).all()
+    return [as_dict(item) for item in bindings]
+
+
 @router.put("/{agent_id}/model-binding", response_model=AgentModelBindingResponse)
 def bind_model(
     agent_id: int,

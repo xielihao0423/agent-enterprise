@@ -21,7 +21,15 @@ class Settings(BaseSettings):
     bootstrap_admin_password: str = "admin12345"
     bootstrap_user_password: str = "user12345"
     upload_dir: str = "./uploads"
-    skill_scan_root: str = "./skills"
+    # Backward-compatible single-root override. When unset, ordered roots are used.
+    skill_scan_root: str = ""
+    skill_scan_roots: list[str] = [
+        "~/.agents/skills",
+        "~/.claude/skills",
+        "~/.cursor/skills",
+        "~/.trae/skills",
+        "~/.codex/skills",
+    ]
     skillhub_base_url: str = ""
     veadk_app_name: str = "agent-ent"
     request_timeout_seconds: float = 20.0
@@ -30,6 +38,13 @@ class Settings(BaseSettings):
 @lru_cache
 def get_settings() -> Settings:
     return Settings()
+
+
+def effective_skill_scan_roots(settings: Settings) -> list[str]:
+    """Resolve the legacy single-root setting while preserving ordered roots."""
+    if settings.skill_scan_root:
+        return [settings.skill_scan_root]
+    return settings.skill_scan_roots
 
 
 def validate_production_security(settings: Settings) -> None:

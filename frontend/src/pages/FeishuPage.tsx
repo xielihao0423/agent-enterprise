@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../lib/api';
 import type { Agent, FeishuBot, Page } from '../types';
-import { Empty, ErrorText, Field, Panel, StatusPill } from '../components/ui';
+import { Empty, ErrorText, Field, PageHeader, Panel, StatusPill } from '../components/ui';
 
 export default function FeishuPage() {
   const [bots, setBots] = useState<FeishuBot[]>([]);
@@ -34,11 +34,13 @@ export default function FeishuPage() {
   }
 
   return (
-    <div className="grid gap-6 lg:grid-cols-[2fr_1fr]">
+    <div className="mx-auto w-full max-w-[1320px] px-8 py-7">
+      <PageHeader eyebrow="构建 / 飞书" title="飞书机器人" description="管理 Webhook 与长连接机器人，并绑定 Agent。" />
+      <div className="grid gap-4 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
       <Panel title="飞书机器人">
         <ErrorText error={error} />
         {bots.length ? <table className="w-full text-left text-sm"><thead><tr><th>名称</th><th>App ID</th><th>模式</th><th>状态</th><th>绑定 Agent</th></tr></thead><tbody>
-          {bots.map((bot) => <tr key={bot.id} className="border-t" style={{ borderColor: 'var(--brand-color-border)' }}>
+          {bots.map((bot) => <tr key={bot.id} className="border-t border-line">
             <td className="py-2"><strong>{bot.name}</strong><div className="text-xs text-muted">Secret {bot.app_secret_masked}</div></td><td className="font-mono">{bot.app_id}</td><td>{bot.mode}</td><td><StatusPill status={bot.status} /></td>
             <td><select className="app-select" value={bot.agent_id ? String(bot.agent_id) : ''} onChange={(event) => void bind(bot.id, event.target.value).catch((err) => setError(err instanceof Error ? err.message : '绑定失败'))}><option value="">未绑定</option>{agents.map((agent) => <option key={agent.id} value={agent.id}>{agent.name}</option>)}</select></td>
           </tr>)}
@@ -55,6 +57,7 @@ export default function FeishuPage() {
           <button className="app-primary w-full">创建</button>
         </form>
       </Panel>
+      </div>
     </div>
   );
 }

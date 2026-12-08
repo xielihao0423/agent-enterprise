@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../lib/api';
 import type { ModelConfig, Page } from '../types';
-import { Empty, ErrorText, Field, Panel, StatusPill } from '../components/ui';
+import { Empty, ErrorText, Field, PageHeader, Panel, StatusPill } from '../components/ui';
 
 export default function ModelsPage() {
   const [models, setModels] = useState<ModelConfig[]>([]);
@@ -37,13 +37,15 @@ export default function ModelsPage() {
   }
 
   return (
-    <div className="grid gap-6 lg:grid-cols-[2fr_1fr]">
+    <div className="mx-auto w-full max-w-[1320px] px-8 py-7">
+      <PageHeader eyebrow="构建 / 模型" title="模型配置" description="管理 ARK 与 OpenAI 模型，并绑定 Agent 参数。" />
+      <div className="grid gap-4 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
       <Panel title="模型配置">
         <ErrorText error={error} />
         {models.length ? (
           <div className="grid gap-3 md:grid-cols-2">
             {models.map((model) => (
-              <article key={model.id} className="rounded border p-3" style={{ borderColor: 'var(--brand-color-border)' }}>
+              <article key={model.id} className="rounded border border-line p-3">
                 <div className="flex justify-between"><strong>{model.provider} · {model.name}</strong><StatusPill status={model.status} /></div>
                 <dl className="mt-2 space-y-1 text-xs text-muted">
                   <div>模型：{model.model_name}</div><div className="font-mono">API Key：{model.api_key_masked}</div><div className="font-mono">{model.base_url || '默认 Base URL'}</div>
@@ -65,6 +67,7 @@ export default function ModelsPage() {
           <button className="app-primary w-full">添加</button>
         </form>
       </Panel>
+      </div>
     </div>
   );
 }

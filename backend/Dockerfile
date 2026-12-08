@@ -6,7 +6,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     AGENT_ENT_DATABASE_URL=sqlite:////data/agent-ent.db \
     AGENT_ENT_SHELL_ENABLED=false \
     AGENT_ENT_UPLOAD_DIR=/data/uploads \
-    AGENT_ENT_SKILL_SCAN_ROOT=/data/skills
+    AGENT_ENT_SKILL_SCAN_ROOT=
 
 WORKDIR /app
 COPY requirements.txt ./
