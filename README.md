@@ -31,7 +31,7 @@ frontend/
 5. **知识库**：PDF/DOCX/TXT/MD/CSV 上传、分块、本地哈希或 API Embedding、混合检索、Top-K/阈值绑定、试检索、重建索引。
 6. **长期记忆**：Agent/用户/会话三级作用域，自动或手动写入，按查询相关性注入，可按作用域清理。
 7. **飞书机器人**：App Secret 加密、1:1 Agent 绑定、Webhook/长连接配置、单聊/群聊会话映射、文本与文件/图片附件。
-8. **Runtime Tools**：通过 veadk `Agent(tools=[...])` 原生工具循环提供 `run_shell`、`load_skill`、`install_skill`、`search_knowledge`；其中 `search_knowledge` 复用原生 `LoadKnowledgebaseTool`，以只读平台 Backend 适配 SQLAlchemy 检索。知识库和 Skill 仅限当前 Agent 的启用绑定；URL 安装只进入待审批；Shell 使用独立 Session 工作目录、1–60 秒超时和输出截断（并非 OS 沙箱），`AGENT_ENT_SHELL_ENABLED` 默认为 `true`，允许执行任意命令；命令继承后端服务 OS 账号权限，设为 `false` 可完全关闭。
+8. **Runtime Tools**：通过 veadk `Agent(tools=[...])` 原生工具循环提供 `run_shell`、`load_skill`、`install_skill`、`search_knowledge`；其中 `search_knowledge` 复用原生 `LoadKnowledgebaseTool`，以只读平台 Backend 适配 SQLAlchemy 检索。知识库和 Skill 仅限当前 Agent 的启用绑定；URL 安装只进入待审批；Shell 使用独立 Session 工作目录、默认 120 秒超时（可配置 1–120 秒）和输出截断（并非 OS 沙箱），`AGENT_ENT_SHELL_ENABLED` 默认为 `true`，允许执行任意命令；命令继承后端服务 OS 账号权限，设为 `false` 可完全关闭。
 9. **对话与 Session**：多会话、上下文隔离、消息历史、SSE、中断/续跑/关闭、附件、执行轨迹；统一展示 `sess_xxxxxx` 标识，支持 Session 搜索、状态筛选、Agent/消息/轨迹统计和工具调用时间线。
 10. **运维审计**：操作审计、Token 用量、错误统计、请求日志、执行轨迹与工具调用；`/api/audit/conversations` 提供 Agent 对话审计，关联用户/Assistant 消息、Session/Trace/Message ID、Token、运行事件及完整工具输入输出。
 

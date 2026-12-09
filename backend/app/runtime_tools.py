@@ -80,14 +80,14 @@ class PlatformRuntimeTools:
             self.records.append(record)
         return output
 
-    def run_shell(self, command: str, timeout_seconds: int = 30) -> dict[str, Any]:
+    def run_shell(self, command: str, timeout_seconds: int = 120) -> dict[str, Any]:
         """Run a command in the Session-specific workspace when explicitly enabled.
 
         This is not an OS sandbox; commands inherit the service OS account permissions.
 
         Args:
             command: Shell command to execute. The working directory is fixed by the platform.
-            timeout_seconds: Timeout from 1 to 60 seconds.
+            timeout_seconds: Timeout from 1 to 120 seconds; defaults to 120 seconds.
         """
         arguments = {"command": command, "timeout_seconds": timeout_seconds}
 
@@ -97,8 +97,8 @@ class PlatformRuntimeTools:
             command_text = command.strip()
             if not command_text or len(command_text) > 4000:
                 return {"success": False, "error": {"code": "INVALID_COMMAND", "message": "Command must contain 1-4000 characters"}}
-            if type(timeout_seconds) is not int or not 1 <= timeout_seconds <= 60:
-                return {"success": False, "error": {"code": "INVALID_TIMEOUT", "message": "timeout_seconds must be an integer from 1 to 60"}}
+            if type(timeout_seconds) is not int or not 1 <= timeout_seconds <= 120:
+                return {"success": False, "error": {"code": "INVALID_TIMEOUT", "message": "timeout_seconds must be an integer from 1 to 120"}}
 
             workspace = Path(self.settings.upload_dir).expanduser().resolve() / "runtime" / "sessions" / str(self.session_id)
             workspace.mkdir(parents=True, exist_ok=True)

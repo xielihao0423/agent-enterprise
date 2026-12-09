@@ -1,3 +1,4 @@
+import inspect
 from contextlib import contextmanager
 
 import pytest
@@ -78,3 +79,7 @@ def test_search_knowledge_uses_only_agent_bindings(client, admin_headers):
         results = search_agent_knowledge(db, agent["id"], "SQLite", knowledge_base_id=kb["id"])
     assert len(results) >= 1
     assert results[0]["knowledge_base_id"] == kb["id"]
+
+
+def test_shell_timeout_defaults_to_120_seconds():
+    assert inspect.signature(PlatformRuntimeTools.run_shell).parameters["timeout_seconds"].default == 120
