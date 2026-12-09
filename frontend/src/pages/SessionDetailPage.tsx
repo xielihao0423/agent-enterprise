@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ArrowLeft, Bot, Clock3, FileText, Hash, MessageSquareText, UserRound, Wrench } from 'lucide-react';
-import { Link, useParams } from 'react-router-dom';
+import { ArrowLeft, Bot, Clock3, FileText, Hash, MessageSquareText, Trash2, UserRound, Wrench } from 'lucide-react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import ReactMarkdown from 'react-markdown';
 import { api } from '../lib/api';
 import type { ChatMessage, ChatSession, Page, Trace } from '../types';
@@ -10,6 +10,7 @@ import { Empty, ErrorText, PageHeader, StatusPill } from '../components/ui';
 export default function SessionDetailPage() {
   const { id } = useParams();
   const sessionId = Number(id);
+  const navigate = useNavigate();
   const [session, setSession] = useState<ChatSession | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [traces, setTraces] = useState<Trace[]>([]);
@@ -34,7 +35,7 @@ export default function SessionDetailPage() {
         eyebrow="运维 / Session 详情"
         title={session?.title || `Session ${sessionId}`}
         description="完整还原对话上下文、每次模型运行和工具输入输出。"
-        actions={<><CopySessionKey id={sessionId} value={session?.session_key} /><Link className="app-ghost" to="/sessions"><ArrowLeft size={14} />Session 列表</Link><Link className="app-primary" to={`/chat?session_id=${sessionId}`}>继续对话</Link></>}
+        actions={<><CopySessionKey id={sessionId} value={session?.session_key} /><Link className="app-ghost" to="/sessions"><ArrowLeft size={14} />Session 列表</Link><Link className="app-primary" to={`/chat?session_id=${sessionId}`}>继续对话</Link><button className="app-danger" onClick={() => { if (window.confirm('确定删除该 Session 及全部关联数据吗？')) void api(`/api/sessions/${sessionId}`, { method: 'DELETE' }).then(() => navigate('/sessions')).catch((err) => setError(err instanceof Error ? err.message : '删除失败')); }}><Trash2 size={14} />删除</button></>}
       />
       <ErrorText error={error} />
       {session ? (

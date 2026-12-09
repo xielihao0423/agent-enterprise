@@ -17,7 +17,6 @@ from app.routers.sessions import _generate_and_persist, get_bus, get_runtime
 from app.schemas import (
     FeishuBotCreate,
     FeishuBotResponse,
-    FeishuBotScanConfirm,
     FeishuBotScanResponse,
     FeishuBotUpdate,
     Page,
@@ -94,8 +93,10 @@ def update_bot(
 
 
 @router.delete("/feishu-bots/{bot_id}", status_code=204)
-def delete_bot(bot_id: int, db: Session = Depends(get_db), user: User = Depends(require_admin)):
+def delete_bot(bot_id: int, request: Request, db: Session = Depends(get_db), user: User = Depends(require_admin)):
     bot = get_object_or_404(db, FeishuBot, bot_id)
+    request.app.state.feishu_registrations.cancel(bot_id)
+    request.app.state.feishu_long_connections.stop_bot(bot_id)
     record_audit(db, user.username, "delete", "feishu_bot", bot_id, {})
     db.delete(bot)
     db.commit()
@@ -124,77 +125,54 @@ def bind_agent(
     return serialize_bot(bot, settings)
 
 
-def _simple_qr_svg(content: str) -> str:
-    """Tiny visual QR-style placeholder until the scan endpoint is configured.
+def _qr_svg(content: str) -> str:
+    """Generate a standards-compliant QR code for the official auth URL."""
+    import qrcode
+    from qrcode.image.svg import SvgPathImage
 
-    The authoritative code is in `binding_code`; the endpoint URL must still be
-    supplied through AGENT_ENT_FEISHU_SCAN_URL for production.
-    """
-    import base64
-    import hashlib
-
-    digest = hashlib.sha256(content.encode()).digest()
-    cells = 21
-    rects = []
-    for y in range(cells):
-        for x in range(cells):
-            bit = (digest[(y * cells + x) % len(digest)] >> ((x + y) % 8)) & 1
-            if bit:
-                rects.append(f'<rect x="{x}" y="{y}" width="1" height="1"/>')
-    data = base64.b64encode(content.encode()).decode()
-    return (
-        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {cells + 4} {cells + 4}" '
-        f'shape-rendering="crispEdges" role="img" aria-label="飞书扫码绑定二维码"><rect width="100%" height="100%" fill="#fff"/>'
-        f'<g fill="#0f172a" transform="translate(2,2)">{"".join(rects)}</g>'
-        f'<desc>{data}</desc></svg>'
-    )
+    image = qrcode.make(content, image_factory=SvgPathImage, box_size=12, border=4)
+    svg = image.to_string().decode("utf-8")
+    return svg[svg.index("<svg"):]
 
 
 @router.post("/feishu-bots/{bot_id}/scan", response_model=FeishuBotScanResponse)
 def create_scan_binding(
     bot_id: int,
+    request: Request,
     db: Session = Depends(get_db),
     user: User = Depends(require_admin),
     settings: Settings = Depends(get_settings),
 ):
     bot = get_object_or_404(db, FeishuBot, bot_id)
-    if bot.status not in {"scan_pending", "offline"}:
+    if bot.status not in {"scan_pending", "scan_failed", "offline"}:
         raise APIError("VALIDATION_ERROR", "当前机器人状态不支持重新生成扫码绑定", 422)
-    now = datetime.now(timezone.utc)
     bot.binding_code = secrets.token_urlsafe(24)
-    bot.binding_payload = settings.feishu_scan_url.format(binding_code=bot.binding_code) if settings.feishu_scan_url else f"agentent://feishu/bind/{bot.binding_code}"
-    bot.binding_expires_at = now + timedelta(minutes=5)
-    bot.status = "scan_pending"
-    db.commit()
-    return FeishuBotScanResponse(bot_id=bot.id, binding_code=bot.binding_code, qr_svg=_simple_qr_svg(bot.binding_payload), expires_at=bot.binding_expires_at)
-
-
-@router.post("/feishu-bots/{bot_id}/scan/confirm", response_model=FeishuBotResponse)
-def confirm_scan_binding(
-    bot_id: int,
-    payload: FeishuBotScanConfirm,
-    db: Session = Depends(get_db),
-    user: User = Depends(require_admin),
-    settings: Settings = Depends(get_settings),
-):
-    bot = get_object_or_404(db, FeishuBot, bot_id)
-    if not bot.binding_code or bot.binding_code != payload.binding_code:
-        raise APIError("VALIDATION_ERROR", "绑定码无效", 422)
-    if bot.binding_expires_at and bot.binding_expires_at < datetime.now(timezone.utc):
-        raise APIError("VALIDATION_ERROR", "绑定码已过期，请重新生成二维码", 422)
-    if db.scalar(select(FeishuBot.id).where(FeishuBot.app_id == payload.app_id, FeishuBot.id != bot.id)):
-        raise APIError("VALIDATION_ERROR", "该飞书应用已绑定其他机器人", 422)
-    bot.app_id = payload.app_id
-    bot.app_secret_encrypted = encrypt_secret(payload.app_secret, settings.encryption_key)
-    bot.verification_token_encrypted = encrypt_secret(payload.verification_token, settings.encryption_key)
-    bot.encrypt_key_encrypted = encrypt_secret(payload.encrypt_key, settings.encryption_key)
-    bot.binding_code = None
     bot.binding_payload = ""
     bot.binding_expires_at = None
-    bot.status = "online"
-    record_audit(db, user.username, "scan_bind", "feishu_bot", bot.id, {"app_id": bot.app_id})
+    bot.status = "scan_pending"
+    record_audit(db, user.username, "scan_start", "feishu_bot", bot.id, {"provider": "lark-oapi.register_app", "create_only": True})
     db.commit()
-    return serialize_bot(bot, settings)
+    binding_code = bot.binding_code
+    manager = request.app.state.feishu_registrations
+    state = manager.start(
+        bot.id,
+        binding_code,
+        user.username,
+        settings,
+        request.app.state.feishu_long_connections.start_bot,
+    )
+    if not state.ready.wait(timeout=settings.request_timeout_seconds):
+        manager.cancel(bot.id)
+        raise APIError("CONNECTION_FAILED", "飞书官方授权链接获取超时，请检查网络后重试", 504)
+    if not state.url:
+        raise APIError("CONNECTION_FAILED", "飞书官方授权链接获取失败", 502, state.error or "unknown error")
+    return FeishuBotScanResponse(
+        bot_id=bot.id,
+        binding_code=binding_code,
+        authorization_url=state.url,
+        qr_svg=_qr_svg(state.url),
+        expires_at=state.expires_at or datetime.now(timezone.utc) + timedelta(seconds=state.expire_in),
+    )
 
 
 def _message_content(message: dict[str, Any]) -> tuple[str, list[dict[str, Any]]]:

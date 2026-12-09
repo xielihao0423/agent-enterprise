@@ -45,6 +45,8 @@ const statusMap: Record<string, { className: string; label: string }> = {
   disabled: { className: 'pill-warning', label: 'Disabled' },
   pending: { className: 'pill-warning', label: '待审批' },
   online: { className: 'pill-good', label: 'Online' },
+  scan_pending: { className: 'pill-info', label: '等待扫码' },
+  scan_failed: { className: 'pill-error', label: '扫码失败' },
   offline: { className: 'pill-error', label: 'Offline' },
   success: { className: 'pill-good', label: '成功' },
   running: { className: 'pill-info', label: '进行中' },

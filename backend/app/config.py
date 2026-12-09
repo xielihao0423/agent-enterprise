@@ -31,7 +31,6 @@ class Settings(BaseSettings):
         "~/.codex/skills",
     ]
     skillhub_base_url: str = ""
-    feishu_scan_url: str = ""
     veadk_app_name: str = "agent_ent"
     request_timeout_seconds: float = 20.0
 

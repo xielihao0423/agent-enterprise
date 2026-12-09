@@ -142,3 +142,30 @@ def test_session_agent_can_be_switched(client: TestClient, admin_headers):
     assert response.status_code == 200
     assert response.json()["agent_id"] == second["id"]
     assert response.json()["agent_name"] == "Agent B"
+
+
+def test_delete_session_removes_related_runtime_data(client: TestClient, admin_headers):
+    from app.database import get_session_factory
+    from app.models import ExecutionTrace, LongTermMemory, Message, Session as ChatSession, TokenUsage, ToolCall
+
+    agent = create_agent(client, admin_headers)
+    session = create_session(client, admin_headers, agent["id"])
+    client.post(f"/api/sessions/{session['id']}/messages", headers=admin_headers, json={"content": "待删除会话"})
+    response = client.delete(f"/api/sessions/{session['id']}", headers=admin_headers)
+    assert response.status_code == 204
+    assert client.get(f"/api/sessions/{session['id']}", headers=admin_headers).status_code == 404
+    with get_session_factory()() as db:
+        assert db.get(ChatSession, session["id"]) is None
+        assert db.query(Message).filter_by(session_id=session["id"]).count() == 0
+        assert db.query(ExecutionTrace).filter_by(session_id=session["id"]).count() == 0
+        assert db.query(ToolCall).filter_by(session_id=session["id"]).count() == 0
+        assert db.query(TokenUsage).filter_by(session_id=session["id"]).count() == 0
+        assert db.query(LongTermMemory).filter_by(session_id=session["id"]).count() == 0
+    logs = client.get("/api/audit/logs?action=delete&object_type=session", headers=admin_headers).json()["items"]
+    assert logs[0]["detail"]["session_key"] == session["session_key"]
+
+
+def test_delete_session_enforces_ownership(client: TestClient, admin_headers, user_headers):
+    agent = create_agent(client, admin_headers)
+    session = create_session(client, admin_headers, agent["id"])
+    assert client.delete(f"/api/sessions/{session['id']}", headers=user_headers).status_code == 403

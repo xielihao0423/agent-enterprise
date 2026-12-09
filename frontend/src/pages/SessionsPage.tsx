@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Bot, Clock3, FileSearch, MessagesSquare, Play, Plus, Search } from 'lucide-react';
+import { Bot, Clock3, FileSearch, MessagesSquare, Play, Plus, Search, Trash2 } from 'lucide-react';
 import { api } from '../lib/api';
 import type { ChatSession, Page } from '../types';
 import { CopySessionKey } from '../components/conversation';
@@ -26,6 +26,13 @@ export default function SessionsPage() {
     const keyword = search.trim().toLowerCase();
     return !keyword || `${session.title} ${session.agent_name} ${session.session_key}`.toLowerCase().includes(keyword);
   }), [sessions, search, status]);
+
+  async function remove(session: ChatSession) {
+    if (!window.confirm(`确定删除会话“${session.title}”及其全部执行记录吗？`)) return;
+    setError('');
+    try { await api(`/api/sessions/${session.id}`, { method: 'DELETE' }); await load(); }
+    catch (err) { setError(err instanceof Error ? err.message : '删除会话失败'); }
+  }
 
   return (
     <div className="mx-auto w-full max-w-[1440px] px-6 py-6">
@@ -59,7 +66,7 @@ export default function SessionsPage() {
             <td><div className="flex flex-wrap items-center gap-1.5"><StatusPill status={session.status} /><span className="text-[10px] text-muted">{session.source === 'feishu' ? '飞书' : 'Web'}</span></div></td>
             <td><span className="whitespace-nowrap text-ink600">{session.message_count} / {session.trace_count} / {session.tool_call_count}</span></td>
             <td><span className="inline-flex items-center gap-1 whitespace-nowrap text-muted"><Clock3 size={12} />{new Date(session.last_message_at || session.created_at).toLocaleString()}</span></td>
-            <td className="px-4 py-3"><div className="flex gap-1.5"><Link className="app-ghost !min-h-[28px] !px-2 !text-[11px]" to={`/chat?session_id=${session.id}`}><Play size={12} />继续对话</Link><Link className="app-ghost !min-h-[28px] !px-2 !text-[11px]" to={`/sessions/${session.id}`}><FileSearch size={12} />详情</Link></div></td>
+            <td className="px-4 py-3"><div className="flex gap-1.5"><Link className="app-ghost !min-h-[28px] !px-2 !text-[11px]" to={`/chat?session_id=${session.id}`}><Play size={12} />继续对话</Link><Link className="app-ghost !min-h-[28px] !px-2 !text-[11px]" to={`/sessions/${session.id}`}><FileSearch size={12} />详情</Link><button className="app-danger !min-h-[28px] !px-2 !text-[11px]" onClick={() => void remove(session)}><Trash2 size={12} />删除</button></div></td>
           </tr>)}</tbody>
         </table></div> : <div className="p-4"><Empty title={sessions.length ? '没有匹配的 Session' : '暂无 Session'} description="可从对话页面立即新建，首条消息会自动成为标题。" /></div>}
       </section>

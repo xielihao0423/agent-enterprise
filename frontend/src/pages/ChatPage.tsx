@@ -3,7 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import {
   Bot, CheckCircle2, Clock3, FileSearch, Hash, LoaderCircle, MessageSquareText,
   MessagesSquare, Paperclip, Pause, Play, Plus, Radio, Search, SendHorizontal,
-  Sparkles, SquareX, UserRound,
+  Sparkles, SquareX, Trash2, UserRound,
 } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 import { api, getToken } from '../lib/api';
@@ -224,6 +224,17 @@ export default function ChatPage() {
     finally { setBusy(''); }
   }
 
+  async function deleteCurrentSession() {
+    if (!current || !window.confirm(`确定删除会话“${current.title}”吗？消息、轨迹和工具记录将一并删除。`)) return;
+    setBusy('delete'); setError('');
+    try {
+      await api(`/api/sessions/${current.id}`, { method: 'DELETE' });
+      const remaining = await loadSessions();
+      if (!remaining.length) { setMessages([]); setTraces([]); setRunningMessageId(null); }
+    } catch (err) { setError(err instanceof Error ? err.message : '删除会话失败'); }
+    finally { setBusy(''); }
+  }
+
   async function upload(file?: File) {
     if (!file || !selectedSession) return;
     setBusy('attachment'); setError('');
@@ -330,6 +341,7 @@ export default function ChatPage() {
                   <button className="app-ghost !min-h-[28px] !px-2 !text-[11px]" disabled={busy === 'resume' || !traces.some((trace) => trace.status === 'interrupted')} onClick={() => void sessionAction('resume')}><Play size={12} />续跑</button>
                   <button className="app-ghost !min-h-[28px] !px-2 !text-[11px]" disabled={current.status === 'closed' || busy === 'close'} onClick={() => void sessionAction('close')}><SquareX size={12} />关闭</button>
                   <Link className="app-ghost !min-h-[28px] !px-2 !text-[11px]" to={`/sessions/${current.id}`}><FileSearch size={12} />详情</Link>
+                  <button className="app-danger !min-h-[28px] !px-2 !text-[11px]" disabled={busy === 'delete'} onClick={() => void deleteCurrentSession()}><Trash2 size={12} />删除</button>
                 </div>
               </div>
             </header>

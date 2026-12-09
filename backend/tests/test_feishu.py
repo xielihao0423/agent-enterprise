@@ -1,7 +1,10 @@
-from uuid import uuid4
+import sys
+import time
+import types
 
 from fastapi.testclient import TestClient
 
+from app.feishu_registration import BOT_ADDONS
 from tests.conftest import create_agent
 
 
@@ -15,19 +18,48 @@ def create_bot(client: TestClient, headers, agent_id: int | None = None) -> dict
     return response.json()
 
 
-def test_scan_binding_flow_masks_secret(client: TestClient, admin_headers):
+def fake_official_registration(client: TestClient, monkeypatch, calls: dict):
+    module = types.ModuleType("lark_oapi")
+
+    def register_app(**kwargs):
+        calls.update(kwargs)
+        kwargs["on_qr_code"]({
+            "url": "https://accounts.feishu.cn/oauth/v1/app/registration/verify?device_code=test",
+            "expire_in": 600,
+        })
+        return {"client_id": "cli_scan_test", "client_secret": "secret-test-123456"}
+
+    module.register_app = register_app
+    monkeypatch.setitem(sys.modules, "lark_oapi", module)
+    monkeypatch.setattr(client.app.state.feishu_long_connections, "start_bot", lambda bot_id: None)
+
+
+def wait_for_bot_status(client: TestClient, headers, bot_id: int, status: str) -> dict:
+    for _ in range(30):
+        bots = client.get("/api/feishu-bots", headers=headers).json()["items"]
+        bot = next(item for item in bots if item["id"] == bot_id)
+        if bot["status"] == status:
+            return bot
+        time.sleep(0.05)
+    raise AssertionError(f"bot did not reach {status}")
+
+
+def test_scan_binding_flow_masks_secret(client: TestClient, admin_headers, monkeypatch):
     bot = create_bot(client, admin_headers)
-    assert bot["app_id"] is None
-    scan = client.post(f"/api/feishu-bots/{bot['id']}/scan", headers=admin_headers).json()
+    calls = {}
+    fake_official_registration(client, monkeypatch, calls)
+    scan_response = client.post(f"/api/feishu-bots/{bot['id']}/scan", headers=admin_headers)
+    assert scan_response.status_code == 200
+    scan = scan_response.json()
+    assert scan["authorization_url"].startswith("https://accounts.feishu.cn/")
     assert scan["qr_svg"].startswith("<svg")
-    confirm = client.post(
-        f"/api/feishu-bots/{bot['id']}/scan/confirm",
-        headers=admin_headers,
-        json={"binding_code": scan["binding_code"], "app_id": "cli_scan_test", "app_secret": "secret-test-123456", "verification_token": "token-test"},
-    ).json()
-    assert confirm["app_id"] == "cli_scan_test"
-    assert confirm["app_secret_masked"].endswith("3456")
-    assert confirm["status"] == "online"
+    assert "<path" in scan["qr_svg"]
+    assert calls["addons"] == BOT_ADDONS
+    assert calls["create_only"] is True
+    assert calls["app_preset"]["name"] == bot["name"]
+    bound = wait_for_bot_status(client, admin_headers, bot["id"], "online")
+    assert bound["app_id"] == "cli_scan_test"
+    assert bound["app_secret_masked"].endswith("3456")
 
 
 def test_list_bots(client: TestClient, admin_headers):
@@ -63,9 +95,19 @@ def test_webhook_rejects_invalid_token(client: TestClient, admin_headers):
     assert response.status_code == 401
 
 
-def test_webhook_url_verification(client: TestClient, admin_headers):
+def test_webhook_url_verification(client: TestClient, admin_headers, monkeypatch):
     bot = create_bot(client, admin_headers)
-    scan = client.post(f"/api/feishu-bots/{bot['id']}/scan", headers=admin_headers).json()
-    client.post(f"/api/feishu-bots/{bot['id']}/scan/confirm", headers=admin_headers, json={"binding_code": scan["binding_code"], "app_id": "cli_webhook", "app_secret": "secret-test-123456", "verification_token": "token-test"})
+    fake_official_registration(client, monkeypatch, {})
+    client.post(f"/api/feishu-bots/{bot['id']}/scan", headers=admin_headers)
+    wait_for_bot_status(client, admin_headers, bot["id"], "online")
+    from app.config import get_settings
+    from app.database import get_session_factory
+    from app.models import FeishuBot
+    from app.security import encrypt_secret
+
+    with get_session_factory()() as db:
+        current = db.get(FeishuBot, bot["id"])
+        current.verification_token_encrypted = encrypt_secret("token-test", get_settings().encryption_key)
+        db.commit()
     response = client.post(f"/api/feishu/webhook/{bot['id']}", json={"token": "token-test", "type": "url_verification", "challenge": "challenge-value"})
     assert response.json()["challenge"] == "challenge-value"

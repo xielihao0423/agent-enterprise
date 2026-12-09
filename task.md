@@ -70,3 +70,10 @@
 - [x] 10.3 移除旧预检索及人工 `kb_search` 记录，知识检索只由原生 `search_knowledge` 按需执行。
 - [x] 10.4 Session 点击新建即创建，首条消息自动命名；新增持久化随机公开 ID、SQLite 回填迁移和会话内 Agent 切换。
 - [x] 10.5 新增独立 `/sessions` 列表页，详情页可返回列表或继续对话，Chat 支持通过 `session_id` 定位会话。
+
+## 11. Session 删除与飞书官方扫码创建
+
+- [x] 11.1 新增 Session 删除 API 和对话页/列表页/详情页入口；清理消息、Trace、ToolCall、Token 和会话级记忆，保留操作审计，运行中需先中断。
+- [x] 11.2 升级 `lark-oapi==1.9.0`，使用官方 `register_app` OAuth Device Flow、`create_only=True`、应用名称预置和最小机器人 addons 权限。
+- [x] 11.3 使用真实官方授权 URL 和标准 QR SVG，删除伪二维码及手工 Secret 确认接口；后台轮询成功自动加密凭据并启动长连接，支持失败和重新扫码。
+- [x] 11.4 通过 45 项 Session/飞书/迁移/审计定向测试及前端 TypeScript/Vite 构建。

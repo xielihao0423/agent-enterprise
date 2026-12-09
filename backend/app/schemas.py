@@ -337,16 +337,9 @@ class FeishuBotCreate(BaseModel):
 class FeishuBotScanResponse(BaseModel):
     bot_id: int
     binding_code: str
+    authorization_url: str
     qr_svg: str
     expires_at: datetime
-
-
-class FeishuBotScanConfirm(BaseModel):
-    binding_code: str
-    app_id: str
-    app_secret: str
-    verification_token: str = ""
-    encrypt_key: str = ""
 
 
 class FeishuBotUpdate(BaseModel):

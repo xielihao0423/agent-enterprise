@@ -144,6 +144,40 @@ def close_session(session_id: int, db: Session = Depends(get_db), user: User = D
     return serialize_session(db, session)
 
 
+@router.delete("/{session_id}", status_code=204)
+def delete_session(
+    session_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(current_user),
+    bus: EventBus = Depends(get_bus),
+):
+    session = get_object_or_404(db, ChatSession, session_id)
+    ensure_session_access(session, user)
+    state = _running_states.get(session.id)
+    if state is not None:
+        running_message = db.scalar(select(Message).where(Message.message_id == state["message_id"]))
+        if running_message is not None and running_message.status == "draft":
+            raise APIError("VALIDATION_ERROR", "推理进行中，请先中断后再删除会话", 422)
+        _running_states.pop(session.id, None)
+
+    detail = {
+        "session_key": session.public_id,
+        "title": session.title,
+        "agent_id": session.agent_id,
+        "message_count": db.scalar(select(func.count(Message.id)).where(Message.session_id == session.id)) or 0,
+        "trace_count": db.scalar(select(func.count(ExecutionTrace.id)).where(ExecutionTrace.session_id == session.id)) or 0,
+    }
+    record_audit(db, user.username, "delete", "session", session.id, detail)
+    db.query(TokenUsage).where(TokenUsage.session_id == session.id).delete(synchronize_session=False)
+    db.query(ToolCall).where(ToolCall.session_id == session.id).delete(synchronize_session=False)
+    db.query(ExecutionTrace).where(ExecutionTrace.session_id == session.id).delete(synchronize_session=False)
+    db.query(LongTermMemory).where(LongTermMemory.session_id == session.id).delete(synchronize_session=False)
+    db.query(Message).where(Message.session_id == session.id).delete(synchronize_session=False)
+    db.delete(session)
+    db.commit()
+    bus.publish_threadsafe(session_id, {"type": "session_deleted", "session_id": session_id})
+
+
 @router.put("/{session_id}/agent", response_model=SessionResponse)
 def switch_session_agent(
     session_id: int,

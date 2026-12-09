@@ -17,7 +17,7 @@ backend/
     schemas.py      # API request/response 契约
     runtime.py      # veadk Agent/Runner 适配器
     routers/        # auth、Agent、模型、Skill、知识库、记忆、飞书、Session、审计
-  tests/            # 20 个测试模块，175 个测试函数
+  tests/            # 20 个测试模块，177 个测试函数
 frontend/
   src/              # React 管理台、对话页、Session 详情、审计页面
 ```
@@ -30,9 +30,9 @@ frontend/
 4. **Skill 库**：按顺序扫描本机 Skill 目录、全局同名去重、返回每个目录“发现 / 计入”；支持上传 SKILL.md 或 ZIP 包并进入待审批，支持审批通过 / 拒绝与详情查看；外部和上传 Skill 正文不进入 system prompt。
 5. **知识库**：PDF/DOCX/TXT/MD/CSV 上传、分块、本地哈希或 API Embedding、混合检索、Top-K/阈值绑定、试检索、重建索引。
 6. **长期记忆**：Agent/用户/会话三级作用域，自动或手动写入，按查询相关性注入，可按作用域清理。
-7. **飞书机器人**：App Secret 加密、1:1 Agent 绑定、Webhook/长连接配置、单聊/群聊会话映射、文本与文件/图片附件。
+7. **飞书机器人**：通过 `lark-oapi 1.9.0 register_app` 官方 OAuth Device Flow 扫码创建应用，`create_only=True`，预置最小机器人基座、单聊/群聊@接收、发送和资源读取权限；真实授权 URL 使用标准 QR 编码，App Secret 加密，1:1 Agent 绑定，支持 Webhook/长连接。
 8. **Runtime Tools**：通过 veadk `Agent(tools=[...])` 原生工具循环提供 `run_shell`、`load_skill`、`install_skill`、`search_knowledge`；其中 `search_knowledge` 复用原生 `LoadKnowledgebaseTool`，以只读平台 Backend 适配 SQLAlchemy 检索；已移除旧的预检索 `kb_search` 人工记录。知识库和 Skill 仅限当前 Agent 的启用绑定；URL 安装只进入待审批；Shell 使用独立 Session 工作目录、默认 120 秒超时（可配置 1–120 秒）和输出截断（并非 OS 沙箱），`AGENT_ENT_SHELL_ENABLED` 默认为 `true`，允许执行任意命令；命令继承后端服务 OS 账号权限，设为 `false` 可完全关闭。
-9. **对话与 Session**：多会话、上下文隔离、消息历史、SSE、中断/续跑/关闭、附件、执行轨迹；使用持久化随机 `sess_<hex>` 公开 ID，点击新建立即创建，首条消息自动命名，支持会话内 Agent 切换、独立 Session 列表、搜索筛选及统计；思考过程与工具调用按实际顺序展示，Input/Output 使用上下布局。
+9. **对话与 Session**：多会话、上下文隔离、消息历史、SSE、中断/续跑/关闭、附件、执行轨迹；使用持久化随机 `sess_<hex>` 公开 ID，点击新建立即创建，首条消息自动命名，支持会话内 Agent 切换、独立 Session 列表、搜索筛选及统计、确认后删除会话及关联消息/Trace/ToolCall/Token/会话级记忆；思考过程与工具调用按实际顺序展示，Input/Output 使用上下布局。
 10. **运维审计**：操作审计、Token 用量、错误统计、请求日志、执行轨迹与工具调用；`/api/audit/conversations` 提供 Agent 对话审计，关联用户/Assistant 消息、Session/Trace/Message ID、Token、运行事件及完整工具输入输出。
 
 ## Skill 扫描规则
@@ -46,6 +46,10 @@ frontend/
 5. `~/.codex/skills`
 
 扫描接口会返回每个目录的 `discovered` 与 `accepted`。`discovered` 表示该目录内实际发现的 `SKILL.md` 数量；`accepted` 表示去除全局同名重复后计入 Skill 库的数量。同名 Skill 以先扫描到的目录为准。
+
+## 飞书扫码创建说明
+
+官方文档：[一键创建应用（Python）](https://open.feishu.cn/document/mcp_open_tools/scan-to-create-an-app-in-one-click)。平台使用 `register_app` 的后台轮询结果自动保存 App ID/Secret，不需要用户在平台手工填写 Secret。预置权限为 `im:message:send_as_bot`、`im:message.p2p_msg:readonly`、`im:message.group_at_msg:readonly`、`im:message:readonly`，事件为 `im.message.receive_v1`。官方 `addons` 不允许配置事件请求地址、加密 Key 等敏感开发配置，因此 Webhook 模式仍需在开发者后台设置回调地址。
 
 ## 本地运行
 

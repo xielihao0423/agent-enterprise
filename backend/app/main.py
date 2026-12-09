@@ -13,6 +13,7 @@ from app.database import get_engine, get_session_factory, init_db
 from app.errors import APIError
 from app.events import EventBus
 from app.feishu_long_connection import FeishuLongConnectionManager
+from app.feishu_registration import FeishuRegistrationManager
 from app.models import FeishuBot, RequestLog
 from app.routers import api_routers
 from app.runtime import VeadkRuntime
@@ -94,6 +95,7 @@ def startup() -> None:
     app.state.event_bus = EventBus()
     app.state.runtime = VeadkRuntime(settings)
     app.state.feishu_long_connections = FeishuLongConnectionManager(app.state.event_bus)
+    app.state.feishu_registrations = FeishuRegistrationManager()
     with factory() as db:
         long_connection_ids = db.scalars(select(FeishuBot.id).where(FeishuBot.mode == "long_connection")).all()
     app.state.feishu_long_connections.start_all(long_connection_ids)
@@ -104,6 +106,9 @@ def shutdown() -> None:
     manager = getattr(app.state, "feishu_long_connections", None)
     if manager is not None:
         manager.stop_all()
+    registrations = getattr(app.state, "feishu_registrations", None)
+    if registrations is not None:
+        registrations.cancel_all()
 
 
 @app.middleware("http")
