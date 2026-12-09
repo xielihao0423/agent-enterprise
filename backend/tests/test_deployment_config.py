@@ -29,7 +29,24 @@ def test_env_example_has_security_placeholders():
     env = (ROOT / ".env.example").read_text()
     assert "AGENT_ENT_JWT_SECRET=REPLACE_WITH" in env
     assert "AGENT_ENT_ENCRYPTION_KEY=REPLACE_WITH" in env
-    assert "AGENT_ENT_SHELL_ENABLED=false" in env
+    assert "AGENT_ENT_SHELL_ENABLED=true" in env
+
+
+def test_shell_defaults_to_enabled():
+    assert Settings.model_fields["shell_enabled"].default is True
+
+
+def test_production_allows_shell_when_other_security_settings_are_valid():
+    settings = Settings(
+        environment="production",
+        jwt_secret="a" * 32,
+        encryption_key="b" * 32,
+        cors_origins=["https://agent-ent.example.com"],
+        shell_enabled=True,
+        bootstrap_admin_password="strong-admin-password",
+        bootstrap_user_password="strong-user-password",
+    )
+    validate_production_security(settings)
 
 
 def test_production_rejects_default_security():

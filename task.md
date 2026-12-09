@@ -50,5 +50,11 @@
 
 - [x] 7.1 修复 Agent 首次绑定时下拉框有显示值但 `modelId` 为空的问题；仅允许选择 LLM 配置，增加保存状态、防重复提交和明确错误提示。
 - [x] 7.2 按 veadk 1.1.28 原生 `Agent(tools=[...])` 协议接入四个工具；`search_knowledge` 使用原生 `LoadKnowledgebaseTool` + 只读平台 Backend，不新增第二套工具执行引擎。
-- [x] 7.3 工具使用独立数据库会话并写入 ToolCall/Trace；Shell 默认禁用，Skill 正文仅作为不可信工具结果，安装仍需审批且不会自动绑定。
+- [x] 7.3 工具使用独立数据库会话并写入 ToolCall/Trace；Shell 由环境变量控制（第 8 节调整为默认启用），Skill 正文仅作为不可信工具结果，安装仍需审批且不会自动绑定。
 - [x] 7.4 通过 56 项后端定向测试、Python 编译及前端 TypeScript/Vite 构建；核对 veadk 1.1.28 原生工具与知识库源码契约。
+
+## 8. Shell 默认启用
+
+- [x] 8.1 `AGENT_ENT_SHELL_ENABLED` 默认值及部署示例改为 `true`，`run_shell` 不设置命令白名单，可执行服务账号权限内的任意命令。
+- [x] 8.2 移除生产环境对 Shell 开关的强制禁用校验，保留密钥、密码和 CORS 检查；文档明确非 OS 沙箱及权限风险。
+- [x] 8.3 增加默认启用、生产可用和显式禁用测试，22 项定向测试通过；保留 1–60 秒超时、输出截断与 Session 工作目录行为。

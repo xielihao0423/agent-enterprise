@@ -17,7 +17,7 @@ class Settings(BaseSettings):
     jwt_expire_minutes: int = 720
     encryption_key: str = "development-only-encryption-key-change-me"
     cors_origins: list[str] = ["http://localhost:5173"]
-    shell_enabled: bool = False
+    shell_enabled: bool = True
     bootstrap_admin_password: str = "admin12345"
     bootstrap_user_password: str = "user12345"
     upload_dir: str = "./uploads"
@@ -61,8 +61,6 @@ def validate_production_security(settings: Settings) -> None:
             raise RuntimeError(f"AGENT_ENT_{name.upper()} must be replaced with a secure value")
     if not settings.cors_origins or "*" in settings.cors_origins:
         raise RuntimeError("AGENT_ENT_CORS_ORIGINS must be an explicit allow-list")
-    if settings.shell_enabled:
-        raise RuntimeError("AGENT_ENT_SHELL_ENABLED must be false")
     for name, value in {
         "bootstrap_admin_password": settings.bootstrap_admin_password,
         "bootstrap_user_password": settings.bootstrap_user_password,

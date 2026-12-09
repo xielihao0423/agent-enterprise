@@ -4,7 +4,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     AGENT_ENT_ENV=production \
     AGENT_ENT_DATABASE_URL=sqlite:////data/agent-ent.db \
-    AGENT_ENT_SHELL_ENABLED=false \
+    AGENT_ENT_SHELL_ENABLED=true \
     AGENT_ENT_UPLOAD_DIR=/data/uploads \
     AGENT_ENT_SKILL_SCAN_ROOT=
 

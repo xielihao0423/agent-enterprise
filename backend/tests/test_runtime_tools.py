@@ -11,7 +11,7 @@ from app.services import search_agent_knowledge
 from tests.conftest import create_agent
 
 
-def test_shell_is_disabled_by_default(client):
+def test_shell_can_be_disabled_by_configuration(client):
     tools = PlatformRuntimeTools(1, 1, get_settings())
     result = tools.run_shell("printf should-not-run")
     assert result["success"] is False

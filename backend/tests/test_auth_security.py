@@ -51,7 +51,7 @@ def test_invalid_token_is_rejected(client: TestClient):
     assert response.status_code == 401
 
 
-def test_shell_is_disabled(client: TestClient, admin_headers):
+def test_shell_can_be_disabled_by_test_environment(client: TestClient, admin_headers):
     agent = create_agent(client, admin_headers)
     response = client.get(f"/api/agents/{agent['id']}", headers=admin_headers)
     assert response.status_code == 200

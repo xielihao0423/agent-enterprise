@@ -83,7 +83,7 @@ class PlatformRuntimeTools:
     def run_shell(self, command: str, timeout_seconds: int = 30) -> dict[str, Any]:
         """Run a command in the Session-specific workspace when explicitly enabled.
 
-        This is not an OS sandbox; production configuration forbids enabling it.
+        This is not an OS sandbox; commands inherit the service OS account permissions.
 
         Args:
             command: Shell command to execute. The working directory is fixed by the platform.
