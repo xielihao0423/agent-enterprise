@@ -40,7 +40,7 @@ const groups: Array<{ label: string; items: NavItem[] }> = [
   {
     label: '运维',
     items: [
-      { to: '/sessions', label: 'Session 详情', adminOnly: false, icon: FileSearch },
+      { to: '/sessions', label: 'Session 管理', adminOnly: false, icon: FileSearch },
       { to: '/audit', label: '运维审计', adminOnly: true, icon: History },
     ],
   },

@@ -110,7 +110,7 @@ def create_model(client: TestClient, headers: dict[str, str], name: str = "测�
     return response.json()
 
 
-def create_session(client: TestClient, headers: dict[str, str], agent_id: int, *, bind_model: bool = True) -> dict:
+def create_session(client: TestClient, headers: dict[str, str], agent_id: int, *, bind_model: bool = True, title: str = "测试会话") -> dict:
     if bind_model:
         model = create_model(client, headers, f"Session model {agent_id}")
         binding_response = client.put(
@@ -119,6 +119,6 @@ def create_session(client: TestClient, headers: dict[str, str], agent_id: int, *
             json={"model_id": model["id"], "temperature": 0.2, "max_tokens": 4096, "top_p": 0.9},
         )
         assert binding_response.status_code == 200
-    response = client.post("/api/sessions", headers=headers, json={"agent_id": agent_id, "title": "测试会话"})
+    response = client.post("/api/sessions", headers=headers, json={"agent_id": agent_id, "title": title})
     assert response.status_code == 201
     return response.json()

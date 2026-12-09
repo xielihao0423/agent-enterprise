@@ -4,7 +4,7 @@ import { Link, useParams } from 'react-router-dom';
 import ReactMarkdown from 'react-markdown';
 import { api } from '../lib/api';
 import type { ChatMessage, ChatSession, Page, Trace } from '../types';
-import { CopySessionKey, PayloadBlock, ToolCallDetails } from '../components/conversation';
+import { CopySessionKey, PayloadBlock, TraceTimeline } from '../components/conversation';
 import { Empty, ErrorText, PageHeader, StatusPill } from '../components/ui';
 
 export default function SessionDetailPage() {
@@ -34,7 +34,7 @@ export default function SessionDetailPage() {
         eyebrow="运维 / Session 详情"
         title={session?.title || `Session ${sessionId}`}
         description="完整还原对话上下文、每次模型运行和工具输入输出。"
-        actions={<><CopySessionKey id={sessionId} value={session?.session_key} /><Link className="app-ghost" to="/chat"><ArrowLeft size={14} />返回对话</Link></>}
+        actions={<><CopySessionKey id={sessionId} value={session?.session_key} /><Link className="app-ghost" to="/sessions"><ArrowLeft size={14} />Session 列表</Link><Link className="app-primary" to={`/chat?session_id=${sessionId}`}>继续对话</Link></>}
       />
       <ErrorText error={error} />
       {session ? (
@@ -78,8 +78,8 @@ export default function SessionDetailPage() {
               </summary>
               <div className="space-y-3 border-t border-lineSoft p-3">
                 {trace.error ? <p className="rounded-lg bg-dangerBg p-2 text-xs text-danger">{trace.error}</p> : null}
-                {trace.tool_calls.map((call) => <ToolCallDetails key={call.id} call={call} defaultOpen />)}
-                {!trace.tool_calls.length ? <p className="text-xs text-muted">本次运行没有工具调用。</p> : null}
+                <TraceTimeline trace={trace} defaultOpen />
+                {!trace.tool_calls.length && !trace.events.some((event) => event.type === 'thought') ? <p className="text-xs text-muted">本次运行没有工具调用或思考事件。</p> : null}
                 <details className="rounded-lg bg-canvas p-2"><summary className="cursor-pointer text-[11px] font-semibold text-ink600">运行事件（{trace.events.length}）</summary><div className="mt-2"><PayloadBlock label="Events" value={trace.events} /></div></details>
               </div>
             </details>)}

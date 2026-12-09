@@ -56,8 +56,11 @@ def ensure_sqlite_columns() -> None:
             "llm_status": "ALTER TABLE models ADD COLUMN llm_status VARCHAR(20) NOT NULL DEFAULT 'untested'",
             "embedding_status": "ALTER TABLE models ADD COLUMN embedding_status VARCHAR(20) NOT NULL DEFAULT 'untested'",
         },
+        "sessions": {
+            "public_id": "ALTER TABLE sessions ADD COLUMN public_id VARCHAR(64)",
+        },
         "feishu_bots": {
-            "binding_code": "ALTER TABLE feishu_bots ADD COLUMN binding_code VARCHAR(64) UNIQUE",
+            "binding_code": "ALTER TABLE feishu_bots ADD COLUMN binding_code VARCHAR(64)",
             "binding_payload": "ALTER TABLE feishu_bots ADD COLUMN binding_payload TEXT NOT NULL DEFAULT ''",
             "binding_expires_at": "ALTER TABLE feishu_bots ADD COLUMN binding_expires_at DATETIME",
         },
@@ -68,6 +71,16 @@ def ensure_sqlite_columns() -> None:
             for column, statement in columns.items():
                 if column not in existing:
                     connection.execute(text(statement))
+        import uuid
+
+        rows = connection.execute(text("SELECT id FROM sessions WHERE public_id IS NULL OR public_id = ''")).all()
+        for row in rows:
+            connection.execute(
+                text("UPDATE sessions SET public_id = :public_id WHERE id = :id"),
+                {"public_id": f"sess_{uuid.uuid4().hex[:20]}", "id": row.id},
+            )
+        connection.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS ix_sessions_public_id ON sessions (public_id)"))
+        connection.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS ix_feishu_bots_binding_code ON feishu_bots (binding_code)"))
 
 
 @app.on_event("startup")

@@ -1,6 +1,6 @@
 from fastapi.testclient import TestClient
 
-from tests.conftest import create_agent
+from tests.conftest import create_agent, create_session
 
 
 def create_kb(client: TestClient, headers) -> dict:
@@ -90,3 +90,18 @@ def test_agent_kb_binding(client: TestClient, admin_headers):
     response = client.put(f"/api/agents/{agent['id']}/kb-bindings", headers=admin_headers, json={"bindings": [{"knowledge_base_id": kb["id"], "top_k": 3, "score_threshold": 0.2}]})
     assert response.status_code == 200
     assert response.json()[0]["top_k"] == 3
+
+
+def test_veadk_session_does_not_create_legacy_kb_search_record(client: TestClient, admin_headers):
+    agent = create_agent(client, admin_headers)
+    kb = create_kb(client, admin_headers)
+    client.put(
+        f"/api/agents/{agent['id']}/kb-bindings",
+        headers=admin_headers,
+        json={"bindings": [{"knowledge_base_id": kb["id"], "top_k": 3, "score_threshold": 0.0}]},
+    )
+    session = create_session(client, admin_headers, agent["id"])
+    client.post(f"/api/sessions/{session['id']}/messages", headers=admin_headers, json={"content": "按需查询知识库"})
+    traces = client.get(f"/api/sessions/{session['id']}/traces", headers=admin_headers).json()["items"]
+    names = [call["tool_name"] for trace in traces for call in trace["tool_calls"]]
+    assert "kb_search" not in names

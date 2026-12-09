@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+import uuid
 
 from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, JSON, String, Text, UniqueConstraint
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
@@ -6,6 +7,10 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 def utcnow() -> datetime:
     return datetime.now(timezone.utc)
+
+
+def new_session_public_id() -> str:
+    return f"sess_{uuid.uuid4().hex[:20]}"
 
 
 class Base(DeclarativeBase):
@@ -226,6 +231,7 @@ class Session(TimestampMixin, Base):
     __tablename__ = "sessions"
 
     id: Mapped[int] = mapped_column(primary_key=True)
+    public_id: Mapped[str] = mapped_column(String(64), unique=True, index=True, default=new_session_public_id)
     agent_id: Mapped[int] = mapped_column(ForeignKey("agents.id", ondelete="CASCADE"), index=True)
     user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
     title: Mapped[str] = mapped_column(String(255), default="新会话")
@@ -266,7 +272,7 @@ class ExecutionTrace(TimestampMixin, Base):
     duration_ms: Mapped[int] = mapped_column(Integer, default=0)
     events: Mapped[list[dict]] = mapped_column(JSON, default=list)
 
-    tool_calls: Mapped[list["ToolCall"]] = relationship(back_populates="trace", cascade="all, delete-orphan")
+    tool_calls: Mapped[list["ToolCall"]] = relationship(back_populates="trace", cascade="all, delete-orphan", order_by="ToolCall.id")
 
 
 class ToolCall(TimestampMixin, Base):

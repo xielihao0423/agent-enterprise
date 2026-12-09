@@ -1,4 +1,5 @@
 import asyncio
+import time
 from dataclasses import dataclass, field
 from typing import Any, Callable, Protocol
 
@@ -88,6 +89,17 @@ def _event_text(event: Any) -> str:
     return "".join(texts)
 
 
+def _event_thought(event: Any) -> str:
+    """Extract provider-marked thought parts without mixing them into output."""
+    content = getattr(event, "content", None)
+    parts = getattr(content, "parts", None) or []
+    return "".join(
+        str(getattr(part, "text", ""))
+        for part in parts
+        if getattr(part, "thought", False) and getattr(part, "text", None)
+    )
+
+
 def _default_model_api_base(provider: str) -> str:
     if provider == "OpenAI":
         return "https://api.openai.com/v1"
@@ -126,6 +138,23 @@ class VeadkRuntime:
             raise RuntimeInterrupted()
 
         platform_tools = PlatformRuntimeTools(request.agent_id, request.session_id, self.settings)
+        runtime_events: list[dict[str, Any]] = []
+
+        def collect_events() -> list[dict[str, Any]]:
+            tool_events = [
+                {
+                    "type": "tool_call",
+                    "record_index": item["record_index"],
+                    "tool_name": item["tool_name"],
+                    "status": item["status"],
+                    "duration_ms": item["duration_ms"],
+                    "sequence": item["sequence"],
+                    "at": item["started_at"],
+                }
+                for item in platform_tools.records
+            ]
+            return sorted([*runtime_events, *tool_events], key=lambda item: item.get("sequence", 0))
+
         agent_kwargs: dict[str, Any] = {
             "name": f"agent_{request.agent_id}",
             "instruction": request.instruction + platform_tools.instruction(),
@@ -160,6 +189,7 @@ class VeadkRuntime:
         except Exception as exc:
             error = APIError("RUNTIME_ERROR", "veadk Agent/Runner 初始化失败", 500, _safe_runtime_error_detail(request, exc))
             error.tool_calls = platform_tools.records
+            error.events = collect_events()
             raise error from exc
         try:
             from google.adk.agents import RunConfig
@@ -202,6 +232,18 @@ class VeadkRuntime:
             ):
                 if request.interrupt_event is not None and request.interrupt_event.is_set():
                     raise RuntimeInterrupted()
+                thought = _event_thought(event)
+                if thought:
+                    thought_event = {
+                        "type": "thought",
+                        "message_id": request.message_id,
+                        "content": thought,
+                        "sequence": platform_tools.next_sequence(),
+                        "at": time.time(),
+                    }
+                    runtime_events.append(thought_event)
+                    if on_event:
+                        on_event(thought_event)
                 event_usage = _extract_usage(event)
                 if event_usage:
                     usage.clear()
@@ -217,17 +259,21 @@ class VeadkRuntime:
             content, event_usage = asyncio.run(execute())
         except RuntimeInterrupted as exc:
             exc.tool_calls = platform_tools.records
+            exc.events = collect_events()
             raise
         except APIError as exc:
             exc.tool_calls = platform_tools.records
+            exc.events = collect_events()
             raise
         except Exception as exc:
             error = APIError("RUNTIME_ERROR", "veadk 推理失败", 500, _safe_runtime_error_detail(request, exc))
             error.tool_calls = platform_tools.records
+            error.events = collect_events()
             raise error from exc
         if not content:
             error = APIError("RUNTIME_ERROR", "veadk Runner 未返回文本结果", 500)
             error.tool_calls = platform_tools.records
+            error.events = collect_events()
             raise error
         if not event_usage:
             # Provider metadata is preferred. This deterministic fallback keeps
@@ -237,9 +283,4 @@ class VeadkRuntime:
                 "completion_tokens": max(1, len(content) // 4),
             }
             event_usage["total_tokens"] = event_usage["prompt_tokens"] + event_usage["completion_tokens"]
-        tool_calls = list(platform_tools.records)
-        events = [
-            {"type": "tool_call", "tool_name": item["tool_name"], "status": item["status"], "duration_ms": item["duration_ms"]}
-            for item in tool_calls
-        ]
-        return RuntimeResult(content=content, events=events, tool_calls=tool_calls, token_usage=event_usage)
+        return RuntimeResult(content=content, events=collect_events(), tool_calls=list(platform_tools.records), token_usage=event_usage)

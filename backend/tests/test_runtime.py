@@ -41,7 +41,7 @@ def test_missing_veadk_is_explicit(monkeypatch):
     assert error.value.code == "RUNTIME_ERROR"
 
 
-def _install_fake_veadk(monkeypatch, output: str = "hello", error: Exception | None = None, init_error: Exception | None = None, invoke_tool: bool = False):
+def _install_fake_veadk(monkeypatch, output: str = "hello", error: Exception | None = None, init_error: Exception | None = None, invoke_tool: bool = False, thought: str = ""):
     calls = {}
 
     class Agent:
@@ -69,6 +69,8 @@ def _install_fake_veadk(monkeypatch, output: str = "hello", error: Exception | N
 
         async def run_async(self, **kwargs):
             calls["run"] = kwargs
+            if thought:
+                yield types.SimpleNamespace(content=types.SimpleNamespace(parts=[types.SimpleNamespace(text=thought, thought=True)]))
             if invoke_tool:
                 tool = next(item for item in calls["agent"]["tools"] if item.__name__ == "install_skill")
                 calls["tool_output"] = tool("not-a-valid-url")
@@ -226,3 +228,13 @@ def test_veadk_runtime_mounts_and_records_platform_tools(monkeypatch):
     assert result.tool_calls[0]["tool_name"] == "install_skill"
     assert result.tool_calls[0]["status"] == "error"
     assert result.events[0]["type"] == "tool_call"
+
+
+def test_veadk_runtime_collects_thought_and_tool_in_chronological_order(monkeypatch):
+    _install_fake_veadk(monkeypatch, invoke_tool=True, thought="先分析，再调用工具")
+    events = []
+    result = VeadkRuntime(get_settings()).generate_reply(_request(), events.append)
+    assert [event["type"] for event in result.events] == ["thought", "tool_call"]
+    assert result.events[0]["content"] == "先分析，再调用工具"
+    assert result.events[0]["sequence"] < result.events[1]["sequence"]
+    assert events[0]["type"] == "thought"

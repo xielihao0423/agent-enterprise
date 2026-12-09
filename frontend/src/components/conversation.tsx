@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { Check, ChevronRight, Copy, Wrench } from 'lucide-react';
-import type { ToolCall } from '../types';
+import { Brain, Check, ChevronRight, Copy, Wrench } from 'lucide-react';
+import type { ToolCall, Trace } from '../types';
 import { StatusPill } from './ui';
 
 export function sessionKey(id: number, value?: string): string {
@@ -51,10 +51,58 @@ export function ToolCallDetails({ call, defaultOpen = false }: { call: ToolCall;
         <StatusPill status={call.status} />
         <span className="ml-auto text-[10px] text-muted">{call.duration_ms}ms · ToolCall ID {call.id}</span>
       </summary>
-      <div className="grid gap-3 border-t border-lineSoft bg-canvas/40 p-3 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-3 border-t border-lineSoft bg-canvas/40 p-3">
         <PayloadBlock label="Input / 输入参数" value={call.input} />
         <PayloadBlock label="Output / 输出结果" value={call.output} />
       </div>
     </details>
   );
+}
+
+export function ThoughtDetails({ event, defaultOpen = false }: { event: Record<string, unknown>; defaultOpen?: boolean }) {
+  const at = typeof event.at === 'number' ? new Date(event.at * 1000).toLocaleTimeString() : '';
+  return (
+    <details className="group overflow-hidden rounded-xl border border-violet/15 bg-violetBg/35" open={defaultOpen}>
+      <summary className="flex cursor-pointer list-none items-center gap-2 px-3 py-2.5 text-xs text-violet hover:bg-violetBg/50">
+        <ChevronRight size={13} className="transition group-open:rotate-90" />
+        <Brain size={14} />
+        <strong>思考过程</strong>
+        <span className="ml-auto text-[10px] opacity-70">{at}</span>
+      </summary>
+      <p className="whitespace-pre-wrap break-words border-t border-violet/10 px-3 py-3 text-xs leading-6 text-ink600">{String(event.content ?? '')}</p>
+    </details>
+  );
+}
+
+export function TraceTimeline({ trace, defaultOpen = false }: { trace: Trace; defaultOpen?: boolean }) {
+  const toolByRecord = new Map(trace.tool_calls.map((call, index) => [index, call]));
+  const usedCalls = new Set<number>();
+  const items: Array<{ key: string; sequence: number; at: number; event?: Record<string, unknown>; call?: ToolCall }> = [];
+
+  trace.events.forEach((event, index) => {
+    const sequence = Number(event.sequence ?? Number.MAX_SAFE_INTEGER);
+    const at = Number(event.at ?? 0);
+    if (event.type === 'thought') {
+      items.push({ key: `thought-${index}`, sequence, at, event });
+    }
+    if (event.type === 'tool_call') {
+      const recordIndex = Number(event.record_index);
+      const call = toolByRecord.get(recordIndex);
+      if (call) {
+        usedCalls.add(call.id);
+        items.push({ key: `tool-event-${index}`, sequence, at, call });
+      }
+    }
+  });
+  trace.tool_calls.forEach((call, index) => {
+    if (!usedCalls.has(call.id)) {
+      items.push({ key: `tool-${call.id}`, sequence: Number.MAX_SAFE_INTEGER + index, at: 0, call });
+    }
+  });
+  items.sort((left, right) => left.sequence - right.sequence || left.at - right.at);
+
+  if (!items.length) return null;
+  return <div className="grid w-full gap-2">{items.map((item) => item.event
+    ? <ThoughtDetails key={item.key} event={item.event} defaultOpen />
+    : <ToolCallDetails key={item.key} call={item.call!} defaultOpen={defaultOpen} />)}</div>;
 }

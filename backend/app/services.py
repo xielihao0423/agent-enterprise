@@ -282,19 +282,20 @@ def build_instruction(db: Session, agent: Agent) -> str:
     return instruction
 
 
-def build_runtime_context(db: Session, session, query: str, settings: Settings | None = None) -> dict[str, Any]:
+def build_runtime_context(db: Session, session, query: str, settings: Settings | None = None, preload_knowledge: bool = False) -> dict[str, Any]:
     settings = settings or get_settings()
     agent = session.agent
     instruction = build_instruction(db, agent)
 
     knowledge_results: list[dict[str, Any]] = []
-    kb_bindings = db.scalars(
-        select(AgentKnowledgeBinding).where(AgentKnowledgeBinding.agent_id == agent.id, AgentKnowledgeBinding.status == "enabled")
-    ).all()
-    for binding in kb_bindings:
-        knowledge_results.extend(
-            search_knowledge(db, binding.knowledge_base, query, binding.top_k, binding.score_threshold, settings)
-        )
+    if preload_knowledge:
+        kb_bindings = db.scalars(
+            select(AgentKnowledgeBinding).where(AgentKnowledgeBinding.agent_id == agent.id, AgentKnowledgeBinding.status == "enabled")
+        ).all()
+        for binding in kb_bindings:
+            knowledge_results.extend(
+                search_knowledge(db, binding.knowledge_base, query, binding.top_k, binding.score_threshold, settings)
+            )
 
     memories = db.scalars(select(LongTermMemory).where(LongTermMemory.agent_id == agent.id)).all()
     relevant_memories = sorted(memories, key=lambda item: keyword_score(query, item.content), reverse=True)[:10]

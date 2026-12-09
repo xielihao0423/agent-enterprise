@@ -376,6 +376,10 @@ class SessionCreate(BaseModel):
     title: str = "新会话"
 
 
+class SessionAgentUpdate(BaseModel):
+    agent_id: int = Field(gt=0)
+
+
 class SessionResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

@@ -65,3 +65,28 @@ def test_trace_has_events_json():
 def test_tool_call_has_trace_foreign_key():
     table = Base.metadata.tables["tool_calls"]
     assert any(foreign_key.column.table.name == "execution_traces" for foreign_key in table.foreign_keys)
+
+
+def test_session_has_persistent_random_public_id():
+    table = Base.metadata.tables["sessions"]
+    assert "public_id" in table.columns
+    assert table.columns.public_id.unique
+
+
+def test_sqlite_migration_backfills_random_session_ids(tmp_path, monkeypatch):
+    from sqlalchemy import create_engine, text
+    from app.main import ensure_sqlite_columns
+
+    engine = create_engine(f"sqlite:///{tmp_path / 'legacy.db'}")
+    with engine.begin() as connection:
+        connection.execute(text("CREATE TABLE sessions (id INTEGER PRIMARY KEY)"))
+        connection.execute(text("CREATE TABLE models (id INTEGER PRIMARY KEY)"))
+        connection.execute(text("CREATE TABLE feishu_bots (id INTEGER PRIMARY KEY)"))
+        connection.execute(text("INSERT INTO sessions (id) VALUES (1), (2)"))
+    monkeypatch.setattr("app.main.get_engine", lambda: engine)
+    ensure_sqlite_columns()
+    with engine.connect() as connection:
+        rows = connection.execute(text("SELECT public_id FROM sessions ORDER BY id")).scalars().all()
+    assert len(rows) == 2
+    assert len(set(rows)) == 2
+    assert all(value.startswith("sess_") for value in rows)

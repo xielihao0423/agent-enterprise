@@ -62,3 +62,11 @@
 ## 9. Shell 超时调整
 
 - [x] 9.1 `run_shell` 默认超时改为 120 秒，可配置范围同步调整为 1–120 秒，并更新工具声明、文档和签名测试。
+
+## 10. 对话时间线与 Session 管理完善
+
+- [x] 10.1 ToolCall Input/Output 改为上下布局；Trace、思考、工具与 Assistant 回复共享同一内容列，左右边界平齐。
+- [x] 10.2 采集 veadk thought 事件，为思考和工具分配序号并按时间线展示；失败、中断同样保留已发生事件。
+- [x] 10.3 移除旧预检索及人工 `kb_search` 记录，知识检索只由原生 `search_knowledge` 按需执行。
+- [x] 10.4 Session 点击新建即创建，首条消息自动命名；新增持久化随机公开 ID、SQLite 回填迁移和会话内 Agent 切换。
+- [x] 10.5 新增独立 `/sessions` 列表页，详情页可返回列表或继续对话，Chat 支持通过 `session_id` 定位会话。

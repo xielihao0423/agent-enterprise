@@ -93,7 +93,7 @@ def conversation_audits(
                 agent_id=trace.agent_id,
                 agent_name=agent.name if agent else f"Agent {trace.agent_id}",
                 session_id=trace.session_id,
-                session_key=f"sess_{trace.session_id:06d}",
+                session_key=session.public_id if session and session.public_id else f"sess_{trace.session_id:06d}",
                 session_title=session.title if session else "已删除会话",
                 session_source=session.source if session else "unknown",
                 message_id=trace.message_id,

@@ -31,6 +31,7 @@ from app.schemas import (
     MessageResponse,
     MessageSend,
     Page,
+    SessionAgentUpdate,
     SessionCreate,
     SessionResponse,
 )
@@ -57,7 +58,7 @@ def serialize_session(db: Session, session: ChatSession) -> SessionResponse:
     """Add stable display identity and list metadata without changing storage."""
     data = as_dict(session)
     data.update(
-        session_key=f"sess_{session.id:06d}",
+        session_key=session.public_id or f"sess_{session.id:06d}",
         agent_name=session.agent.name if session.agent else f"Agent {session.agent_id}",
         message_count=db.scalar(select(func.count(Message.id)).where(Message.session_id == session.id)) or 0,
         trace_count=db.scalar(select(func.count(ExecutionTrace.id)).where(ExecutionTrace.session_id == session.id)) or 0,
@@ -110,7 +111,7 @@ def create_session(
         "create",
         "session",
         session.id,
-        {"agent_id": agent.id, "agent_name": agent.name, "session_key": f"sess_{session.id:06d}", "title": session.title},
+        {"agent_id": agent.id, "agent_name": agent.name, "session_key": session.public_id, "title": session.title},
     )
     db.commit()
     return serialize_session(db, session)
@@ -137,9 +138,38 @@ def close_session(session_id: int, db: Session = Depends(get_db), user: User = D
         "close",
         "session",
         session.id,
-        {"agent_id": session.agent_id, "session_key": f"sess_{session.id:06d}", "title": session.title},
+        {"agent_id": session.agent_id, "session_key": session.public_id, "title": session.title},
     )
     db.commit()
+    return serialize_session(db, session)
+
+
+@router.put("/{session_id}/agent", response_model=SessionResponse)
+def switch_session_agent(
+    session_id: int,
+    payload: SessionAgentUpdate,
+    db: Session = Depends(get_db),
+    user: User = Depends(current_user),
+):
+    session = get_object_or_404(db, ChatSession, session_id)
+    ensure_session_access(session, user)
+    if session.status != "active":
+        raise APIError("VALIDATION_ERROR", "已关闭会话不能切换 Agent", 422)
+    agent = get_object_or_404(db, Agent, payload.agent_id)
+    if agent.status != "active":
+        raise APIError("VALIDATION_ERROR", "仅可切换至 active Agent", 422)
+    previous_agent_id = session.agent_id
+    if previous_agent_id != agent.id:
+        session.agent_id = agent.id
+        record_audit(
+            db,
+            user.username,
+            "switch_agent",
+            "session",
+            session.id,
+            {"session_key": session.public_id, "from_agent_id": previous_agent_id, "to_agent_id": agent.id, "to_agent_name": agent.name},
+        )
+        db.commit()
     return serialize_session(db, session)
 
 
@@ -218,12 +248,11 @@ async def _generate_and_persist(
         interrupt_event=interrupt_event,
         resume_prefix=resume_prefix,
     )
-    state = {"draft": "", "events": []}
+    state = {"draft": ""}
 
     def on_event(event: dict[str, Any]) -> None:
         if event.get("type") == "message_draft":
             state["draft"] = event.get("content", state["draft"])
-            state["events"].append({"type": "message_draft", "at": time.time()})
         bus.publish_threadsafe(session.id, event)
 
     started = time.perf_counter()
@@ -234,7 +263,7 @@ async def _generate_and_persist(
         assistant_message.token_usage = result.token_usage
         trace.status = "success"
         trace.duration_ms = int((time.perf_counter() - started) * 1000)
-        trace.events = [{"type": "runtime_finished", "engine": "veadk"}, *state["events"], *result.events]
+        trace.events = [*result.events, {"type": "runtime_finished", "engine": "veadk", "at": time.time()}]
         db.add(
             LongTermMemory(
                 agent_id=session.agent_id,
@@ -268,7 +297,7 @@ async def _generate_and_persist(
         assistant_message.status = "interrupted"
         trace.status = "interrupted"
         trace.duration_ms = int((time.perf_counter() - started) * 1000)
-        trace.events = [*state["events"], {"type": "runtime_interrupted"}]
+        trace.events = [*getattr(exc, "events", []), {"type": "runtime_interrupted", "at": time.time()}]
         db.commit()
         bus.publish_threadsafe(
             session.id,
@@ -285,6 +314,7 @@ async def _generate_and_persist(
         trace.status = "error"
         trace.error = str(exc)
         trace.duration_ms = int((time.perf_counter() - started) * 1000)
+        trace.events = [*getattr(exc, "events", []), {"type": "runtime_failed", "at": time.time()}]
         db.commit()
         bus.publish_threadsafe(
             session.id,
@@ -293,19 +323,6 @@ async def _generate_and_persist(
         if isinstance(exc, APIError):
             raise
         raise APIError("RUNTIME_ERROR", "veadk 推理失败", 500, type(exc).__name__) from exc
-    if context["knowledge_results"]:
-        db.add(
-            ToolCall(
-                trace_id=trace.id,
-                agent_id=session.agent_id,
-                session_id=session.id,
-                tool_name="kb_search",
-                input={"query": query, "top_k": len(context["knowledge_results"])},
-                output={"results": context["knowledge_results"]},
-                status="success",
-                duration_ms=0,
-            )
-        )
     db.commit()
     bus.publish_threadsafe(
         session.id,
@@ -337,6 +354,18 @@ async def send_message(
     model_binding = db.scalar(select(AgentModelBinding).where(AgentModelBinding.agent_id == session.agent_id))
     if model_binding is None or model_binding.model is None:
         raise APIError("VALIDATION_ERROR", "Agent 未绑定模型，请先在 Agent 详情的模型 Tab 完成配置", 422)
+
+    if session.title == "新会话" and payload.content.strip():
+        title = " ".join(payload.content.strip().split())[:80]
+        session.title = title
+        record_audit(
+            db,
+            user.username,
+            "rename",
+            "session",
+            session.id,
+            {"session_key": session.public_id, "from": "新会话", "to": title, "source": "first_message"},
+        )
 
     user_message = Message(
         session_id=session.id,

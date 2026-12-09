@@ -13,6 +13,7 @@ import KnowledgePage from './pages/KnowledgePage';
 import MemoryPage from './pages/MemoryPage';
 import FeishuPage from './pages/FeishuPage';
 import ChatPage from './pages/ChatPage';
+import SessionsPage from './pages/SessionsPage';
 import SessionDetailPage from './pages/SessionDetailPage';
 import AuditPage from './pages/AuditPage';
 
@@ -45,7 +46,7 @@ export default function App() {
         <Route path="/memory" element={<MemoryPage />} />
         <Route path="/feishu-bots" element={<FeishuPage />} />
         <Route path="/chat" element={<ChatPage />} />
-        <Route path="/sessions" element={<Navigate to="/chat" replace />} />
+        <Route path="/sessions" element={<SessionsPage />} />
         <Route path="/sessions/:id" element={<SessionDetailPage />} />
         <Route path="/audit" element={<AuditPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />

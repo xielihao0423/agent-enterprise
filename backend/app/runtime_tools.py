@@ -30,6 +30,12 @@ class PlatformRuntimeTools:
         self.settings = settings
         self.records: list[dict[str, Any]] = []
         self._lock = threading.Lock()
+        self._sequence = 0
+
+    def next_sequence(self) -> int:
+        with self._lock:
+            self._sequence += 1
+            return self._sequence
 
     def tools(self) -> list[Any]:
         # Functions and BaseTool instances are both native veadk ToolUnion inputs.
@@ -39,14 +45,18 @@ class PlatformRuntimeTools:
         return [self.run_shell, self.load_skill, self.install_skill, knowledge_tool]
 
     def _record_knowledge(self, query: str, output: dict[str, Any], duration_ms: int) -> None:
+        record = {
+            "tool_name": "search_knowledge",
+            "input": {"query": query},
+            "output": output,
+            "status": "success" if output.get("success") else "error",
+            "duration_ms": duration_ms,
+            "sequence": self.next_sequence(),
+            "started_at": time.time() - duration_ms / 1000,
+        }
         with self._lock:
-            self.records.append({
-                "tool_name": "search_knowledge",
-                "input": {"query": query},
-                "output": output,
-                "status": "success" if output.get("success") else "error",
-                "duration_ms": duration_ms,
-            })
+            record["record_index"] = len(self.records)
+            self.records.append(record)
 
     def instruction(self) -> str:
         shell_state = "available" if self.settings.shell_enabled else "disabled by AGENT_ENT_SHELL_ENABLED"
@@ -62,6 +72,8 @@ class PlatformRuntimeTools:
         )
 
     def _invoke(self, name: str, arguments: dict[str, Any], callback: Callable[[], dict[str, Any]]) -> dict[str, Any]:
+        sequence = self.next_sequence()
+        started_at = time.time()
         started = time.perf_counter()
         try:
             output = callback()
@@ -75,8 +87,11 @@ class PlatformRuntimeTools:
             "output": output,
             "status": status,
             "duration_ms": int((time.perf_counter() - started) * 1000),
+            "sequence": sequence,
+            "started_at": started_at,
         }
         with self._lock:
+            record["record_index"] = len(self.records)
             self.records.append(record)
         return output
 
