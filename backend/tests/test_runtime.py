@@ -41,7 +41,7 @@ def test_missing_veadk_is_explicit(monkeypatch):
     assert error.value.code == "RUNTIME_ERROR"
 
 
-def _install_fake_veadk(monkeypatch, output: str = "hello", error: Exception | None = None, init_error: Exception | None = None):
+def _install_fake_veadk(monkeypatch, output: str = "hello", error: Exception | None = None, init_error: Exception | None = None, invoke_tool: bool = False):
     calls = {}
 
     class Agent:
@@ -69,6 +69,9 @@ def _install_fake_veadk(monkeypatch, output: str = "hello", error: Exception | N
 
         async def run_async(self, **kwargs):
             calls["run"] = kwargs
+            if invoke_tool:
+                tool = next(item for item in calls["agent"]["tools"] if item.__name__ == "install_skill")
+                calls["tool_output"] = tool("not-a-valid-url")
             if error is not None:
                 raise error
             yield Event()
@@ -101,6 +104,14 @@ def _install_fake_veadk(monkeypatch, output: str = "hello", error: Exception | N
     monkeypatch.setitem(sys.modules, "google.adk.agents", adk_agents)
     monkeypatch.setitem(sys.modules, "google.genai", genai)
     monkeypatch.setitem(sys.modules, "google.genai.types", genai_types)
+
+    class KnowledgeTool:
+        __name__ = "search_knowledge"
+        name = "search_knowledge"
+
+    native_knowledge = types.ModuleType("app.veadk_knowledge")
+    native_knowledge.build_native_knowledge_tool = lambda *args: KnowledgeTool()
+    monkeypatch.setitem(sys.modules, "app.veadk_knowledge", native_knowledge)
     return calls
 
 
@@ -204,3 +215,14 @@ def test_veadk_runtime_init_error_is_sanitized(monkeypatch):
         VeadkRuntime(get_settings()).generate_reply(request)
     assert captured.value.message == "veadk Agent/Runner 初始化失败"
     assert "secret-key" not in captured.value.detail
+
+
+def test_veadk_runtime_mounts_and_records_platform_tools(monkeypatch):
+    calls = _install_fake_veadk(monkeypatch, invoke_tool=True)
+    result = VeadkRuntime(get_settings()).generate_reply(_request())
+    assert [tool.__name__ for tool in calls["agent"]["tools"]] == ["run_shell", "load_skill", "install_skill", "search_knowledge"]
+    assert "Platform runtime tools" in calls["agent"]["instruction"]
+    assert calls["tool_output"]["success"] is False
+    assert result.tool_calls[0]["tool_name"] == "install_skill"
+    assert result.tool_calls[0]["status"] == "error"
+    assert result.events[0]["type"] == "tool_call"

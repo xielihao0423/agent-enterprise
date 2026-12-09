@@ -323,7 +323,7 @@ def bind_model(
     user: User = Depends(require_admin),
 ):
     get_object_or_404(db, Agent, agent_id)
-    model = get_object_or_404(db, ModelConfig, payload.model_id)
+    model = get_object_or_404(db, ModelConfig, payload.model_id, "所选模型不存在或已删除，请刷新模型列表后重试")
     if not model.capabilities & CAPABILITY_LLM:
         raise APIError("VALIDATION_ERROR", "该模型配置不具备 LLM 能力，不能绑定 Agent", 422)
     binding = db.scalar(select(AgentModelBinding).where(AgentModelBinding.agent_id == agent_id))

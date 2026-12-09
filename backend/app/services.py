@@ -216,6 +216,48 @@ def search_knowledge(
     return scored[:top_k]
 
 
+def search_agent_knowledge(
+    db: Session,
+    agent_id: int,
+    query: str,
+    top_k: int = 5,
+    knowledge_base_id: int = 0,
+    settings: Settings | None = None,
+) -> list[dict[str, Any]]:
+    """Search only enabled KB bindings owned by the requesting Agent."""
+    if not query.strip():
+        raise APIError("VALIDATION_ERROR", "知识库检索 query 不能为空", 422)
+    if type(top_k) is not int or not 1 <= top_k <= 20:
+        raise APIError("VALIDATION_ERROR", "知识库检索 top_k 必须为 1-20", 422)
+    bindings = db.scalars(
+        select(AgentKnowledgeBinding).where(
+            AgentKnowledgeBinding.agent_id == agent_id,
+            AgentKnowledgeBinding.status == "enabled",
+        )
+    ).all()
+    if knowledge_base_id:
+        bindings = [item for item in bindings if item.knowledge_base_id == knowledge_base_id]
+    if not bindings:
+        raise APIError("VALIDATION_ERROR", "当前 Agent 未绑定匹配的已启用知识库", 422)
+    results: list[dict[str, Any]] = []
+    for binding in bindings:
+        for item in search_knowledge(
+            db,
+            binding.knowledge_base,
+            query.strip(),
+            min(top_k, binding.top_k),
+            binding.score_threshold,
+            settings,
+        ):
+            results.append({
+                **item,
+                "knowledge_base_id": binding.knowledge_base_id,
+                "knowledge_base_name": binding.knowledge_base.name,
+            })
+    results.sort(key=lambda item: item["score"], reverse=True)
+    return results[:top_k]
+
+
 def build_instruction(db: Session, agent: Agent) -> str:
     role_files = db.scalars(select(RoleFile).where(RoleFile.agent_id == agent.id)).all()
     by_type = {role_file.file_type: role_file.content for role_file in role_files}

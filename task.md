@@ -45,3 +45,10 @@
 - [x] 6.3 重构 Session 详情，按消息与 Trace 时间线展示完整工具输入、输出和运行事件。
 - [x] 6.4 新增 Agent 对话审计 API 与页面，支持 Agent/Session/工具/状态/关键词筛选，并关联消息、Token、Trace 和 ToolCall 详情。
 - [x] 6.5 操作审计、请求日志、错误统计和执行轨迹补充结构化详情；按用户要求不执行 pytest，仅完成 Python 与 TypeScript 编译检查。
+
+## 7. 模型绑定与 Runtime Tools
+
+- [x] 7.1 修复 Agent 首次绑定时下拉框有显示值但 `modelId` 为空的问题；仅允许选择 LLM 配置，增加保存状态、防重复提交和明确错误提示。
+- [x] 7.2 按 veadk 1.1.28 原生 `Agent(tools=[...])` 协议接入四个工具；`search_knowledge` 使用原生 `LoadKnowledgebaseTool` + 只读平台 Backend，不新增第二套工具执行引擎。
+- [x] 7.3 工具使用独立数据库会话并写入 ToolCall/Trace；Shell 默认禁用，Skill 正文仅作为不可信工具结果，安装仍需审批且不会自动绑定。
+- [x] 7.4 通过 56 项后端定向测试、Python 编译及前端 TypeScript/Vite 构建；核对 veadk 1.1.28 原生工具与知识库源码契约。

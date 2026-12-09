@@ -56,6 +56,8 @@ export default function AgentDetailPage() {
   const [memoryInput, setMemoryInput] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
+  const [modelSaving, setModelSaving] = useState(false);
+  const [modelMessage, setModelMessage] = useState('');
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -96,8 +98,13 @@ export default function AgentDetailPage() {
   useEffect(() => { const queryTab = searchParams.get('tab') as Tab | null; if (queryTab && tabs.some((item) => item.key === queryTab)) setTab(queryTab); }, [searchParams]);
   useEffect(() => { void loadVersions(currentRole).catch(() => undefined); }, [currentRole, loadVersions]);
 
-  const providerModels = useMemo(() => models.filter((item) => item.provider === provider), [models, provider]);
-  const currentModel = models.find((item) => item.id === Number(modelId));
+  const llmModels = useMemo(() => models.filter((item) => item.capabilities.includes('llm')), [models]);
+  const providerModels = useMemo(() => llmModels.filter((item) => item.provider === provider), [llmModels, provider]);
+  const currentModel = models.find((item) => item.id === binding?.model_id);
+  const selectedModel = providerModels.find((item) => item.id === Number(modelId));
+  useEffect(() => {
+    setModelId((current) => providerModels.some((item) => String(item.id) === current) ? current : String(providerModels[0]?.id ?? ''));
+  }, [providerModels]);
 
   function selectRole(type: string) {
     setCurrentRole(type);
@@ -118,8 +125,20 @@ export default function AgentDetailPage() {
   }
 
   async function saveModel() {
-    await api(`/api/agents/${agentId}/model-binding`, { method: 'PUT', body: JSON.stringify({ model_id: Number(modelId), temperature: Number(temperature), max_tokens: Number(maxTokens), top_p: Number(topP) }) });
-    await load();
+    setError(''); setModelMessage('');
+    if (!selectedModel) {
+      setError(providerModels.length ? '请选择有效的 LLM 模型' : '当前供应商没有可用的 LLM 模型，请先添加或启用 LLM 配置');
+      return;
+    }
+    setModelSaving(true);
+    try {
+      const saved = await api<AgentModelBinding>(`/api/agents/${agentId}/model-binding`, { method: 'PUT', body: JSON.stringify({ model_id: selectedModel.id, temperature: Number(temperature), max_tokens: Number(maxTokens), top_p: Number(topP) }) });
+      setBinding(saved);
+      setModelMessage(`已绑定 ${saved.model_id === selectedModel.id ? selectedModel.name : `模型 ${saved.model_id}`}`);
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '模型绑定失败');
+    } finally { setModelSaving(false); }
   }
 
   async function saveSkills() {
@@ -184,6 +203,11 @@ export default function AgentDetailPage() {
               <div className="app-card p-3.5"><strong className="text-[11px] text-muted">知识库绑定</strong><div className="mt-1 text-lg font-semibold">{kbBindings.length}</div></div>
             </div>
             <div className="app-card p-3.5">
+              <strong className="text-xs font-bold">Runtime Tools</strong>
+              <p className="mt-1 text-[11px] text-muted">由 veadk Agent 原生工具循环调用，完整输入输出写入对话审计。</p>
+              <div className="mt-2 flex flex-wrap gap-2">{['run_shell', 'load_skill', 'install_skill', 'search_knowledge'].map((tool) => <code key={tool} className="rounded bg-brand-soft px-2 py-1 text-[11px] text-brand">{tool}</code>)}</div>
+            </div>
+            <div className="app-card p-3.5">
               <strong className="text-xs font-bold">配置检查清单</strong>
               <div className="mt-2 grid gap-2">
                 <div className="rounded border border-line px-2.5 py-2 text-xs text-ink700">角色文件 {roles.filter((role) => role.content).length} / 4</div>
@@ -215,20 +239,22 @@ export default function AgentDetailPage() {
           <div className="grid gap-4 p-5 xl:grid-cols-[minmax(0,3fr)_280px]">
             <div className="grid gap-3.5">
               <div className="grid gap-3 md:grid-cols-2">
-                <Field label="供应商"><select className="app-select" value={provider} onChange={(event) => { const next = event.target.value as 'ARK' | 'OpenAI'; setProvider(next); const first = models.find((item) => item.provider === next); setModelId(first ? String(first.id) : ''); }}>{['ARK', 'OpenAI'].map((item) => <option key={item}>{item}</option>)}</select></Field>
-                <Field label="模型"><select className="app-select" value={modelId} onChange={(event) => setModelId(event.target.value)}>{providerModels.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></Field>
+                <Field label="供应商"><select className="app-select" value={provider} onChange={(event) => { const next = event.target.value as 'ARK' | 'OpenAI'; setProvider(next); const first = llmModels.find((item) => item.provider === next); setModelId(first ? String(first.id) : ''); }}>{['ARK', 'OpenAI'].map((item) => <option key={item}>{item}</option>)}</select></Field>
+                <Field label="模型"><select className="app-select" value={modelId} onChange={(event) => { setModelId(event.target.value); setModelMessage(''); }}>{providerModels.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></Field>
               </div>
               <div className="grid gap-3 md:grid-cols-3">
                 <Field label="temperature"><input className="app-input" value={temperature} onChange={(event) => setTemperature(event.target.value)} /></Field>
                 <Field label="max_tokens"><input className="app-input" value={maxTokens} onChange={(event) => setMaxTokens(event.target.value)} /></Field>
                 <Field label="top_p"><input className="app-input" value={topP} onChange={(event) => setTopP(event.target.value)} /></Field>
               </div>
-              <div className="flex gap-2"><button className="app-primary" onClick={() => void saveModel().catch((err) => setError(err instanceof Error ? err.message : '保存失败'))}>保存模型配置</button><button className="app-ghost" onClick={() => modelId ? void api(`/api/models/${modelId}/test`, { method: 'POST' }).then(() => window.alert('连接成功')).catch((err) => setError(err instanceof Error ? err.message : String(err))) : undefined}>连接测试</button></div>
+              {!providerModels.length ? <p className="rounded border border-warning/30 bg-warningBg px-3 py-2 text-xs text-warning">当前供应商没有 LLM 模型，Embedding-only 配置不能用于 Agent 推理。</p> : null}
+              {modelMessage ? <p className="rounded border border-success/30 bg-successBg px-3 py-2 text-xs text-success">{modelMessage}</p> : null}
+              <div className="flex gap-2"><button className="app-primary" disabled={modelSaving || !selectedModel} onClick={() => void saveModel()}>{modelSaving ? '保存中…' : '保存模型配置'}</button><button className="app-ghost" disabled={!selectedModel || modelSaving} onClick={() => selectedModel ? void api(`/api/models/${selectedModel.id}/test`, { method: 'POST' }).then(() => window.alert('连接成功')).catch((err) => setError(err instanceof Error ? err.message : String(err))) : undefined}>连接测试</button></div>
             </div>
             <div className="app-card grid content-start gap-2.5 p-4">
               <strong className="text-[11px] text-muted">当前绑定</strong>
               <div className="text-lg font-semibold text-ink">{currentModel ? `${currentModel.provider} ${currentModel.name}` : '未绑定'}</div>
-              <div className="text-xs text-ink600">temperature {temperature} · max_tokens {maxTokens} · top_p {topP}</div>
+              <div className="text-xs text-ink600">temperature {binding?.temperature ?? temperature} · max_tokens {binding?.max_tokens ?? maxTokens} · top_p {binding?.top_p ?? topP}</div>
               <div className="text-xs text-ink600">Embedding：{currentModel?.embedding_model || '未配置'}</div>
               <div className="flex flex-wrap gap-1.5"><StatusPill status={currentModel?.status ?? 'inactive'} /><span className="pill pill-info">{currentModel?.api_key_masked ?? '—'}</span></div>
             </div>

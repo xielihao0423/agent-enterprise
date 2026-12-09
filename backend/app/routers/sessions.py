@@ -160,6 +160,27 @@ def list_messages(
     return page_response(paginate(query, page, page_size), serialize_message)
 
 
+def _persist_runtime_tool_calls(
+    db: Session,
+    session: ChatSession,
+    trace: ExecutionTrace,
+    calls: list[dict[str, Any]],
+) -> None:
+    for call in calls:
+        db.add(
+            ToolCall(
+                trace_id=trace.id,
+                agent_id=session.agent_id,
+                session_id=session.id,
+                tool_name=call.get("tool_name", "unknown"),
+                input=call.get("input", {}),
+                output=call.get("output", {}),
+                status=call.get("status", "success"),
+                duration_ms=call.get("duration_ms", 0),
+            )
+        )
+
+
 async def _generate_and_persist(
     db: Session,
     session: ChatSession,
@@ -213,7 +234,7 @@ async def _generate_and_persist(
         assistant_message.token_usage = result.token_usage
         trace.status = "success"
         trace.duration_ms = int((time.perf_counter() - started) * 1000)
-        trace.events = [{"type": "runtime_finished", "engine": "veadk"}, *state["events"]]
+        trace.events = [{"type": "runtime_finished", "engine": "veadk"}, *state["events"], *result.events]
         db.add(
             LongTermMemory(
                 agent_id=session.agent_id,
@@ -224,19 +245,7 @@ async def _generate_and_persist(
                 relevance_score=1.0,
             )
         )
-        for call in result.tool_calls:
-            db.add(
-                ToolCall(
-                    trace_id=trace.id,
-                    agent_id=session.agent_id,
-                    session_id=session.id,
-                    tool_name=call.get("tool_name", "unknown"),
-                    input=call.get("input", {}),
-                    output=call.get("output", {}),
-                    status=call.get("status", "success"),
-                    duration_ms=call.get("duration_ms", 0),
-                )
-            )
+        _persist_runtime_tool_calls(db, session, trace, result.tool_calls)
         usage = result.token_usage
         if usage:
             model_id = None
@@ -254,6 +263,7 @@ async def _generate_and_persist(
                 )
             )
     except RuntimeInterrupted as exc:
+        _persist_runtime_tool_calls(db, session, trace, getattr(exc, "tool_calls", []))
         assistant_message.content = state["draft"]
         assistant_message.status = "interrupted"
         trace.status = "interrupted"
@@ -266,6 +276,7 @@ async def _generate_and_persist(
         )
         raise asyncio.CancelledError from exc
     except Exception as exc:
+        _persist_runtime_tool_calls(db, session, trace, getattr(exc, "tool_calls", []))
         if isinstance(exc, APIError):
             assistant_message.content = exc.message + (f"：{exc.detail}" if exc.detail else "")
         else:

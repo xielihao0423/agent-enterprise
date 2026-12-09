@@ -103,3 +103,10 @@ def test_bind_missing_model_returns_404(client: TestClient, admin_headers):
     agent = create_agent(client, admin_headers)
     response = client.put(f"/api/agents/{agent['id']}/model-binding", headers=admin_headers, json={"model_id": 999})
     assert response.status_code == 404
+
+
+def test_bind_model_rejects_empty_selection(client: TestClient, admin_headers):
+    agent = create_agent(client, admin_headers)
+    response = client.put(f"/api/agents/{agent['id']}/model-binding", headers=admin_headers, json={"model_id": 0})
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "VALIDATION_ERROR"

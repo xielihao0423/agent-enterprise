@@ -4,6 +4,7 @@ from typing import Any, Callable, Protocol
 
 from app.config import Settings, get_settings
 from app.errors import APIError
+from app.runtime_tools import PlatformRuntimeTools
 
 
 @dataclass(slots=True)
@@ -124,9 +125,11 @@ class VeadkRuntime:
         if request.interrupt_event is not None and request.interrupt_event.is_set():
             raise RuntimeInterrupted()
 
+        platform_tools = PlatformRuntimeTools(request.agent_id, request.session_id, self.settings)
         agent_kwargs: dict[str, Any] = {
             "name": f"agent_{request.agent_id}",
-            "instruction": request.instruction,
+            "instruction": request.instruction + platform_tools.instruction(),
+            "tools": platform_tools.tools(),
         }
         if request.model_name:
             # ARK and OpenAI both use LiteLLM's OpenAI-compatible provider.
@@ -155,7 +158,9 @@ class VeadkRuntime:
                 # compatible fallback creates the session explicitly below.
                 runner = Runner(**runner_kwargs)
         except Exception as exc:
-            raise APIError("RUNTIME_ERROR", "veadk Agent/Runner 初始化失败", 500, _safe_runtime_error_detail(request, exc)) from exc
+            error = APIError("RUNTIME_ERROR", "veadk Agent/Runner 初始化失败", 500, _safe_runtime_error_detail(request, exc))
+            error.tool_calls = platform_tools.records
+            raise error from exc
         try:
             from google.adk.agents import RunConfig
             from google.genai import types
@@ -210,14 +215,20 @@ class VeadkRuntime:
 
         try:
             content, event_usage = asyncio.run(execute())
-        except RuntimeInterrupted:
+        except RuntimeInterrupted as exc:
+            exc.tool_calls = platform_tools.records
             raise
-        except APIError:
+        except APIError as exc:
+            exc.tool_calls = platform_tools.records
             raise
         except Exception as exc:
-            raise APIError("RUNTIME_ERROR", "veadk 推理失败", 500, _safe_runtime_error_detail(request, exc)) from exc
+            error = APIError("RUNTIME_ERROR", "veadk 推理失败", 500, _safe_runtime_error_detail(request, exc))
+            error.tool_calls = platform_tools.records
+            raise error from exc
         if not content:
-            raise APIError("RUNTIME_ERROR", "veadk Runner 未返回文本结果", 500)
+            error = APIError("RUNTIME_ERROR", "veadk Runner 未返回文本结果", 500)
+            error.tool_calls = platform_tools.records
+            raise error
         if not event_usage:
             # Provider metadata is preferred. This deterministic fallback keeps
             # token accounting observable when an event does not carry usage.
@@ -226,4 +237,9 @@ class VeadkRuntime:
                 "completion_tokens": max(1, len(content) // 4),
             }
             event_usage["total_tokens"] = event_usage["prompt_tokens"] + event_usage["completion_tokens"]
-        return RuntimeResult(content=content, token_usage=event_usage)
+        tool_calls = list(platform_tools.records)
+        events = [
+            {"type": "tool_call", "tool_name": item["tool_name"], "status": item["status"], "duration_ms": item["duration_ms"]}
+            for item in tool_calls
+        ]
+        return RuntimeResult(content=content, events=events, tool_calls=tool_calls, token_usage=event_usage)

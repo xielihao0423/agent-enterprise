@@ -134,7 +134,7 @@ class ModelTestResponse(BaseModel):
 
 
 class AgentModelBindingRequest(BaseModel):
-    model_id: int
+    model_id: int = Field(gt=0)
     temperature: float = Field(default=0.7, ge=0, le=2)
     max_tokens: int = Field(default=2048, ge=1, le=200_000)
     top_p: float = Field(default=0.9, ge=0, le=1)
