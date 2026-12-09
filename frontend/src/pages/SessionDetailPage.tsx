@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
-import { useParams } from 'react-router-dom';
+import { ArrowLeft, Bot, Clock3, FileText, Hash, MessageSquareText, UserRound, Wrench } from 'lucide-react';
+import { Link, useParams } from 'react-router-dom';
+import ReactMarkdown from 'react-markdown';
 import { api } from '../lib/api';
 import type { ChatMessage, ChatSession, Page, Trace } from '../types';
-import { Empty, ErrorText, PageHeader, Panel, StatusPill } from '../components/ui';
+import { CopySessionKey, PayloadBlock, ToolCallDetails } from '../components/conversation';
+import { Empty, ErrorText, PageHeader, StatusPill } from '../components/ui';
 
 export default function SessionDetailPage() {
   const { id } = useParams();
@@ -13,50 +16,76 @@ export default function SessionDetailPage() {
   const [error, setError] = useState('');
 
   const load = useCallback(async () => {
-    setSession(await api<ChatSession>(`/api/sessions/${sessionId}`));
-    setMessages((await api<Page<ChatMessage>>(`/api/sessions/${sessionId}/messages?page_size=100`)).items.slice().reverse());
-    setTraces((await api<Page<Trace>>(`/api/sessions/${sessionId}/traces?page_size=100`)).items);
+    const [sessionData, messageData, traceData] = await Promise.all([
+      api<ChatSession>(`/api/sessions/${sessionId}`),
+      api<Page<ChatMessage>>(`/api/sessions/${sessionId}/messages?page_size=100`),
+      api<Page<Trace>>(`/api/sessions/${sessionId}/traces?page_size=100`),
+    ]);
+    setSession(sessionData);
+    setMessages(messageData.items.slice().reverse());
+    setTraces(traceData.items);
   }, [sessionId]);
 
   useEffect(() => { void load().catch((err) => setError(err instanceof Error ? err.message : '加载失败')); }, [load]);
 
   return (
-    <div className="mx-auto w-full max-w-[1320px] px-8 py-7">
-      <PageHeader eyebrow="运维 / Session 详情" title={`Session ${sessionId}`} description="查看消息历史、执行轨迹与工具调用。" />
-      <div className="grid gap-4 xl:grid-cols-2">
-      <Panel title={`会话 ${sessionId}`}>
-        <ErrorText error={error} />
-        {session ? <div className="space-y-2 text-sm"><div className="flex items-center gap-2"><StatusPill status={session.status} /><span className="text-muted">{session.title}</span></div><p className="text-muted">Agent {session.agent_id} · 来源 {session.source}</p></div> : null}
-        <div className="mt-4 space-y-3">
-          {messages.map((message) => (
-            <article key={message.message_id} className="rounded border border-line p-3">
-              <div className="flex items-center justify-between text-xs text-muted"><strong>{message.role}</strong><StatusPill status={message.status} /></div>
-              <p className="mt-1 whitespace-pre-wrap text-sm">{message.content}</p>
-            </article>
-          ))}
+    <div className="mx-auto w-full max-w-[1440px] px-6 py-6">
+      <PageHeader
+        eyebrow="运维 / Session 详情"
+        title={session?.title || `Session ${sessionId}`}
+        description="完整还原对话上下文、每次模型运行和工具输入输出。"
+        actions={<><CopySessionKey id={sessionId} value={session?.session_key} /><Link className="app-ghost" to="/chat"><ArrowLeft size={14} />返回对话</Link></>}
+      />
+      <ErrorText error={error} />
+      {session ? (
+        <div className="mb-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+          {[
+            { label: 'Session ID', value: session.session_key, icon: Hash },
+            { label: 'Agent', value: session.agent_name, icon: Bot },
+            { label: '消息 / 运行', value: `${session.message_count} / ${session.trace_count}`, icon: MessageSquareText },
+            { label: '工具调用', value: String(session.tool_call_count), icon: Wrench },
+            { label: '最近活动', value: session.last_message_at ? new Date(session.last_message_at).toLocaleString() : '暂无消息', icon: Clock3 },
+          ].map((item) => <div key={item.label} className="app-card flex items-center gap-3 p-3.5"><span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-brand-soft text-brand"><item.icon size={15} /></span><div className="min-w-0"><p className="text-[10px] text-muted">{item.label}</p><strong className="block truncate text-xs text-ink" title={item.value}>{item.value}</strong></div></div>)}
         </div>
-      </Panel>
-      <Panel title="执行轨迹与工具调用">
-        {traces.length ? (
-          <ol className="space-y-4">
-            {traces.map((trace) => (
-              <li key={trace.id} className="rounded border border-line p-3">
-                <div className="flex items-center justify-between"><strong>Trace {trace.id}</strong><StatusPill status={trace.status} /></div>
-                <p className="text-xs text-muted">{trace.duration_ms}ms · message {trace.message_id}</p>
-                {trace.error ? <p className="mt-2 text-sm text-red-600">{trace.error}</p> : null}
-                <div className="mt-3 space-y-2">
-                  {trace.tool_calls.map((call) => (
-                    <details key={call.id} className="rounded bg-canvas p-2">
-                      <summary className="cursor-pointer text-sm font-medium">{call.tool_name} · {call.status}</summary>
-                      <pre className="mt-2 max-h-56 overflow-auto text-xs">输入：{JSON.stringify(call.input, null, 2)}\n输出：{JSON.stringify(call.output, null, 2)}</pre>
-                    </details>
-                  ))}
+      ) : null}
+
+      <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1.05fr)_minmax(0,.95fr)]">
+        <section className="app-card overflow-hidden">
+          <header className="flex items-center justify-between border-b border-lineSoft px-4 py-3"><h2 className="flex items-center gap-2 text-sm font-semibold"><FileText size={15} className="text-brand" />消息历史</h2>{session ? <StatusPill status={session.status} /> : null}</header>
+          <div className="max-h-[760px] space-y-4 overflow-y-auto bg-canvas/40 p-4">
+            {messages.map((message) => {
+              const isUser = message.role === 'user';
+              return <article key={message.message_id} className={`flex gap-2.5 ${isUser ? 'flex-row-reverse' : ''}`}>
+                <span className={`grid h-7 w-7 shrink-0 place-items-center rounded-lg ${isUser ? 'bg-slate-700 text-white' : 'bg-brand-soft text-brand'}`}>{isUser ? <UserRound size={13} /> : <Bot size={13} />}</span>
+                <div className={`max-w-[86%] rounded-xl border p-3 ${isUser ? 'border-brand/20 bg-brand-soft/60' : 'border-lineSoft bg-white'}`}>
+                  <div className="flex flex-wrap items-center gap-2 text-[10px] text-muted"><strong>{isUser ? '用户' : session?.agent_name || 'Agent'}</strong><StatusPill status={message.status} /><span>{new Date(message.created_at).toLocaleString()}</span></div>
+                  <div className="mt-2 text-[13px] leading-6 [&_p]:my-1.5 [&_pre]:overflow-auto [&_pre]:rounded [&_pre]:bg-slate-950 [&_pre]:p-2 [&_pre]:text-slate-100"><ReactMarkdown>{message.content}</ReactMarkdown></div>
+                  <code className="mt-2 block break-all text-[9px] text-muted">message_id={message.message_id}</code>
                 </div>
-              </li>
-            ))}
-          </ol>
-        ) : <Empty title="暂无轨迹" />}
-      </Panel>
+              </article>;
+            })}
+            {!messages.length ? <Empty title="暂无消息" /> : null}
+          </div>
+        </section>
+
+        <section className="app-card overflow-hidden">
+          <header className="border-b border-lineSoft px-4 py-3"><h2 className="flex items-center gap-2 text-sm font-semibold"><Wrench size={15} className="text-violet" />执行轨迹与工具调用</h2></header>
+          <div className="max-h-[760px] space-y-3 overflow-y-auto p-4">
+            {traces.map((trace, index) => <details key={trace.id} className="rounded-xl border border-lineSoft bg-white" open={index === 0}>
+              <summary className="cursor-pointer list-none px-3.5 py-3">
+                <span className="flex flex-wrap items-center gap-2"><strong className="font-mono text-xs">trace_{String(trace.id).padStart(6, '0')}</strong><StatusPill status={trace.status} /><span className="ml-auto text-[10px] text-muted">{trace.duration_ms}ms</span></span>
+                <span className="mt-1 block text-[10px] text-muted">{new Date(trace.created_at).toLocaleString()} · {trace.tool_calls.length} 个工具 · message {trace.message_id.slice(0, 12)}…</span>
+              </summary>
+              <div className="space-y-3 border-t border-lineSoft p-3">
+                {trace.error ? <p className="rounded-lg bg-dangerBg p-2 text-xs text-danger">{trace.error}</p> : null}
+                {trace.tool_calls.map((call) => <ToolCallDetails key={call.id} call={call} defaultOpen />)}
+                {!trace.tool_calls.length ? <p className="text-xs text-muted">本次运行没有工具调用。</p> : null}
+                <details className="rounded-lg bg-canvas p-2"><summary className="cursor-pointer text-[11px] font-semibold text-ink600">运行事件（{trace.events.length}）</summary><div className="mt-2"><PayloadBlock label="Events" value={trace.events} /></div></details>
+              </div>
+            </details>)}
+            {!traces.length ? <Empty title="暂无执行轨迹" description="发送一条 Agent 消息后，这里会展示完整运行链路。" /> : null}
+          </div>
+        </section>
       </div>
     </div>
   );

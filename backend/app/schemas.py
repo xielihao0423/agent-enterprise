@@ -388,6 +388,13 @@ class SessionResponse(BaseModel):
     external_id: str | None
     created_at: datetime
     updated_at: datetime
+    closed_at: datetime | None = None
+    session_key: str = ""
+    agent_name: str = ""
+    message_count: int = 0
+    trace_count: int = 0
+    tool_call_count: int = 0
+    last_message_at: datetime | None = None
 
 
 class AttachmentPayload(BaseModel):
@@ -421,11 +428,15 @@ class TraceToolCall(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
+    trace_id: int
+    agent_id: int
+    session_id: int
     tool_name: str
     input: dict[str, Any]
     output: dict[str, Any]
     status: str
     duration_ms: int
+    created_at: datetime
 
 
 class ExecutionTraceResponse(BaseModel):
@@ -440,6 +451,28 @@ class ExecutionTraceResponse(BaseModel):
     duration_ms: int
     events: list[dict[str, Any]]
     tool_calls: list[TraceToolCall]
+    created_at: datetime
+
+
+class ConversationAuditEntry(BaseModel):
+    """A complete Agent run with its messages and persisted tool payloads."""
+
+    trace_id: int
+    agent_id: int
+    agent_name: str
+    session_id: int
+    session_key: str
+    session_title: str
+    session_source: str
+    message_id: str
+    status: str
+    error: str
+    duration_ms: int
+    events: list[dict[str, Any]]
+    user_message: MessageResponse | None
+    assistant_message: MessageResponse | None
+    tool_calls: list[TraceToolCall]
+    token_usage: dict[str, Any]
     created_at: datetime
 
 

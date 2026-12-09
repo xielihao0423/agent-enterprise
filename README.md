@@ -26,13 +26,13 @@ frontend/
 
 1. **多 Agent 管理**：创建、编辑、启停、软删除、恢复、复制、purge 物理删除。
 2. **角色文件**：`Agent.md`、`USER.md`、`IDENTITY.md`、`SOUL.md`，修改自动版本快照，支持历史回溯。
-3. **模型配置**：ARK/OpenAI、AES-256-GCM 凭据加密、掩码返回、连接与 Embedding 测试、按 Agent 绑定参数；Embedding 模型独立必填，删除模型前检查 Agent 绑定与知识库引用，连接测试在等待期间保持按钮状态。
+3. **模型配置**：ARK/OpenAI、AES-256-GCM 凭据加密、掩码返回、按 Agent 绑定参数；LLM 与 Embedding 可独立或组合配置，按已配置能力显示对应测试，删除前检查 Agent 绑定与知识库引用。
 4. **Skill 库**：按顺序扫描本机 Skill 目录、全局同名去重、返回每个目录“发现 / 计入”；支持上传 SKILL.md 或 ZIP 包并进入待审批，支持审批通过 / 拒绝与详情查看；外部和上传 Skill 正文不进入 system prompt。
 5. **知识库**：PDF/DOCX/TXT/MD/CSV 上传、分块、本地哈希或 API Embedding、混合检索、Top-K/阈值绑定、试检索、重建索引。
 6. **长期记忆**：Agent/用户/会话三级作用域，自动或手动写入，按查询相关性注入，可按作用域清理。
 7. **飞书机器人**：App Secret 加密、1:1 Agent 绑定、Webhook/长连接配置、单聊/群聊会话映射、文本与文件/图片附件。
-8. **对话与 Session**：多会话、上下文隔离、消息历史、SSE、中断/续跑/关闭、附件、执行轨迹。
-9. **运维审计**：操作审计、Token 用量、错误统计、请求日志、执行轨迹与工具调用。
+8. **对话与 Session**：多会话、上下文隔离、消息历史、SSE、中断/续跑/关闭、附件、执行轨迹；统一展示 `sess_xxxxxx` 标识，支持 Session 搜索、状态筛选、Agent/消息/轨迹统计和工具调用时间线。
+9. **运维审计**：操作审计、Token 用量、错误统计、请求日志、执行轨迹与工具调用；`/api/audit/conversations` 提供 Agent 对话审计，关联用户/Assistant 消息、Session/Trace/Message ID、Token、运行事件及完整工具输入输出。
 
 ## Skill 扫描规则
 

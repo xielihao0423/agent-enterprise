@@ -168,7 +168,16 @@ export interface ChatSession {
   title: string;
   status: string;
   source: string;
+  external_id: string | null;
   created_at: string;
+  updated_at: string;
+  closed_at: string | null;
+  session_key: string;
+  agent_name: string;
+  message_count: number;
+  trace_count: number;
+  tool_call_count: number;
+  last_message_at: string | null;
 }
 
 export interface ChatMessage {
@@ -178,6 +187,7 @@ export interface ChatMessage {
   content: string;
   status: string;
   message_id: string;
+  parent_message_id: string | null;
   attachments: Array<Record<string, unknown>>;
   token_usage: Record<string, number>;
   created_at: string;
@@ -185,11 +195,15 @@ export interface ChatMessage {
 
 export interface ToolCall {
   id: number;
+  trace_id: number;
+  agent_id: number;
+  session_id: number;
   tool_name: string;
   input: Record<string, unknown>;
   output: Record<string, unknown>;
   status: string;
   duration_ms: number;
+  created_at: string;
 }
 
 export interface Trace {
@@ -203,6 +217,36 @@ export interface Trace {
   events: Array<Record<string, unknown>>;
   tool_calls: ToolCall[];
   created_at: string;
+}
+
+export interface ConversationAuditEntry {
+  trace_id: number;
+  agent_id: number;
+  agent_name: string;
+  session_id: number;
+  session_key: string;
+  session_title: string;
+  session_source: string;
+  message_id: string;
+  status: string;
+  error: string;
+  duration_ms: number;
+  events: Array<Record<string, unknown>>;
+  user_message: ChatMessage | null;
+  assistant_message: ChatMessage | null;
+  tool_calls: ToolCall[];
+  token_usage: Record<string, number>;
+  created_at: string;
+}
+
+export interface ErrorStatistic {
+  status_code: number;
+  count: number;
+  request_errors: number;
+  server_errors: number;
+  latest_path: string;
+  latest_error_code: string;
+  latest_at: string;
 }
 
 export interface AuditRecord {

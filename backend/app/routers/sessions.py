@@ -7,7 +7,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, File, Request, UploadFile
 from fastapi.responses import StreamingResponse
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.config import Settings, get_settings
@@ -53,6 +53,20 @@ def serialize_message(message: Message) -> MessageResponse:
     return MessageResponse.model_validate(message)
 
 
+def serialize_session(db: Session, session: ChatSession) -> SessionResponse:
+    """Add stable display identity and list metadata without changing storage."""
+    data = as_dict(session)
+    data.update(
+        session_key=f"sess_{session.id:06d}",
+        agent_name=session.agent.name if session.agent else f"Agent {session.agent_id}",
+        message_count=db.scalar(select(func.count(Message.id)).where(Message.session_id == session.id)) or 0,
+        trace_count=db.scalar(select(func.count(ExecutionTrace.id)).where(ExecutionTrace.session_id == session.id)) or 0,
+        tool_call_count=db.scalar(select(func.count(ToolCall.id)).where(ToolCall.session_id == session.id)) or 0,
+        last_message_at=db.scalar(select(func.max(Message.created_at)).where(Message.session_id == session.id)),
+    )
+    return SessionResponse.model_validate(data)
+
+
 def ensure_session_access(session: ChatSession, user: User) -> None:
     if user.role != "admin" and session.user_id != user.id:
         raise APIError("FORBIDDEN", "无权访问该会话", 403)
@@ -74,7 +88,8 @@ def list_sessions(
         query = query.where(ChatSession.status == status)
     if agent_id:
         query = query.where(ChatSession.agent_id == agent_id)
-    return page_response(paginate(query, page, page_size), SessionResponse.model_validate)
+    query = query.order_by(ChatSession.updated_at.desc(), ChatSession.id.desc())
+    return page_response(paginate(query, page, page_size), lambda item: serialize_session(db, item))
 
 
 @router.post("", response_model=SessionResponse, status_code=201)
@@ -89,16 +104,23 @@ def create_session(
     session = ChatSession(agent_id=agent.id, user_id=user.id, title=payload.title)
     db.add(session)
     db.flush()
-    record_audit(db, user.username, "create", "session", session.id, {"agent_id": agent.id})
+    record_audit(
+        db,
+        user.username,
+        "create",
+        "session",
+        session.id,
+        {"agent_id": agent.id, "agent_name": agent.name, "session_key": f"sess_{session.id:06d}", "title": session.title},
+    )
     db.commit()
-    return SessionResponse.model_validate(session)
+    return serialize_session(db, session)
 
 
 @router.get("/{session_id}", response_model=SessionResponse)
 def get_session(session_id: int, db: Session = Depends(get_db), user: User = Depends(current_user)):
     session = get_object_or_404(db, ChatSession, session_id)
     ensure_session_access(session, user)
-    return SessionResponse.model_validate(session)
+    return serialize_session(db, session)
 
 
 @router.post("/{session_id}/close", response_model=SessionResponse)
@@ -109,9 +131,16 @@ def close_session(session_id: int, db: Session = Depends(get_db), user: User = D
         raise APIError("VALIDATION_ERROR", "会话已关闭", 422)
     session.status = "closed"
     session.closed_at = __import__("datetime").datetime.now(__import__("datetime").timezone.utc)
-    record_audit(db, user.username, "close", "session", session.id, {})
+    record_audit(
+        db,
+        user.username,
+        "close",
+        "session",
+        session.id,
+        {"agent_id": session.agent_id, "session_key": f"sess_{session.id:06d}", "title": session.title},
+    )
     db.commit()
-    return SessionResponse.model_validate(session)
+    return serialize_session(db, session)
 
 
 @router.get("/{session_id}/messages", response_model=Page[MessageResponse])

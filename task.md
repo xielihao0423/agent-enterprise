@@ -37,3 +37,11 @@
 
 - [x] 5.1 veadk Agent/Runner 名称使用合法 Python identifier，补齐 ARK/OpenAI 默认 Base URL，并对初始化及运行错误脱敏展示原始原因。
 - [x] 5.2 为侧栏导航、Chat 标题、消息、工具卡片、附件、发送和会话操作增加 lucide 小图标，保持深色侧栏与浅色主区风格。
+
+## 6. Session、对话与审计体验改造
+
+- [x] 6.1 为 Session API 与界面统一增加 `sess_xxxxxx` 标识，补齐 Agent、消息数、轨迹数、工具数和最近活动时间。
+- [x] 6.2 重构 Session 管理与对话双栏工作台，支持搜索筛选、新建/关闭/中断/续跑、SSE 状态和草稿/最终消息原位更新。
+- [x] 6.3 重构 Session 详情，按消息与 Trace 时间线展示完整工具输入、输出和运行事件。
+- [x] 6.4 新增 Agent 对话审计 API 与页面，支持 Agent/Session/工具/状态/关键词筛选，并关联消息、Token、Trace 和 ToolCall 详情。
+- [x] 6.5 操作审计、请求日志、错误统计和执行轨迹补充结构化详情；按用户要求不执行 pytest，仅完成 Python 与 TypeScript 编译检查。
