@@ -237,7 +237,10 @@ async def _generate_and_persist(
         )
         raise asyncio.CancelledError from exc
     except Exception as exc:
-        assistant_message.content = str(exc)
+        if isinstance(exc, APIError):
+            assistant_message.content = exc.message + (f"：{exc.detail}" if exc.detail else "")
+        else:
+            assistant_message.content = type(exc).__name__
         assistant_message.status = "error"
         trace.status = "error"
         trace.error = str(exc)

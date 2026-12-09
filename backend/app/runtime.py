@@ -87,6 +87,24 @@ def _event_text(event: Any) -> str:
     return "".join(texts)
 
 
+def _default_model_api_base(provider: str) -> str:
+    if provider == "OpenAI":
+        return "https://api.openai.com/v1"
+    return "https://ark.cn-beijing.volces.com/api/v3/"
+
+
+def _safe_runtime_error_detail(request: RuntimeRequest, exc: Exception) -> str:
+    """Keep the actionable original error while redacting credentials."""
+    detail = str(exc).strip() or type(exc).__name__
+    if request.api_key:
+        detail = detail.replace(request.api_key, "****")
+    if request.model_name:
+        detail = detail.replace(request.model_name, "<model>")
+    if len(detail) > 1000:
+        return detail[:997] + "..."
+    return detail
+
+
 class VeadkRuntime:
     """The only production runtime. It never falls back to another engine."""
 
@@ -116,7 +134,7 @@ class VeadkRuntime:
                 {
                     "model_name": request.model_name,
                     "model_provider": "openai",
-                    "model_api_base": request.base_url,
+                    "model_api_base": request.base_url.strip() or _default_model_api_base(request.model_provider),
                     "model_api_key": request.api_key,
                     "model_extra_config": {
                         "extra_body": {
@@ -127,8 +145,11 @@ class VeadkRuntime:
                     },
                 }
             )
-        agent = Agent(**agent_kwargs)
-        runner = Runner(agent=agent, app_name=self.settings.veadk_app_name)
+        try:
+            agent = Agent(**agent_kwargs)
+            runner = Runner(agent=agent, app_name=self.settings.veadk_app_name)
+        except Exception as exc:
+            raise APIError("RUNTIME_ERROR", "veadk Agent/Runner 初始化失败", 500, _safe_runtime_error_detail(request, exc)) from exc
         try:
             from google.adk.agents import RunConfig
             from google.genai import types
@@ -167,7 +188,7 @@ class VeadkRuntime:
         except APIError:
             raise
         except Exception as exc:
-            raise APIError("RUNTIME_ERROR", "veadk 推理失败", 500, type(exc).__name__) from exc
+            raise APIError("RUNTIME_ERROR", "veadk 推理失败", 500, _safe_runtime_error_detail(request, exc)) from exc
         if not content:
             raise APIError("RUNTIME_ERROR", "veadk Runner 未返回文本结果", 500)
         if not event_usage:

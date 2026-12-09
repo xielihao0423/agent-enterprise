@@ -12,7 +12,7 @@
 
 ## 2. 验证
 
-- [x] 2.1 编写 19 个 pytest 测试模块、153 个测试函数。
+- [x] 2.1 编写 19 个 pytest 测试模块、157 个测试函数。
 - [x] 2.2 执行后端 pytest 与 Python 编译验证。
 - [x] 2.3 执行前端 TypeScript 与 Vite 构建验证。
 - [x] 2.4 使用 Python 3.11 解析 `veadk-python==1.1.28` 完整依赖树，修正 FastAPI/Starlette/Uvicorn/cryptography 版本冲突。
@@ -32,3 +32,8 @@
 - [x] 4.2 移除三个历史内置 Skill，并在启动时清理存量预置数据。
 - [x] 4.3 新增 Skill 上传：支持 SKILL.md 与安全 ZIP 包，上传后进入待审批。
 - [x] 4.4 模型删除前检查 Agent 绑定与知识库 Embedding 引用；Embedding 模型改为独立必填；连接测试增加等待状态。
+
+## 5. 推理与图标修复
+
+- [x] 5.1 veadk Agent/Runner 名称使用合法 Python identifier，补齐 ARK/OpenAI 默认 Base URL，并对初始化及运行错误脱敏展示原始原因。
+- [x] 5.2 为侧栏导航、Chat 标题、消息、工具卡片、附件、发送和会话操作增加 lucide 小图标，保持深色侧栏与浅色主区风格。

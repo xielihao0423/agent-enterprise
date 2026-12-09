@@ -16,7 +16,8 @@ export function clearToken(): void {
 async function parseError(response: Response): Promise<string> {
   try {
     const body = await response.json();
-    return body?.error?.message ?? `请求失败（${response.status}）`;
+    const message = body?.error?.message ?? `请求失败（${response.status}）`;
+    return body?.error?.detail ? `${message}：${body.error.detail}` : message;
   } catch {
     return `请求失败（${response.status}）`;
   }

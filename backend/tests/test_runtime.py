@@ -41,11 +41,13 @@ def test_missing_veadk_is_explicit(monkeypatch):
     assert error.value.code == "RUNTIME_ERROR"
 
 
-def _install_fake_veadk(monkeypatch, output: str = "hello"):
+def _install_fake_veadk(monkeypatch, output: str = "hello", error: Exception | None = None, init_error: Exception | None = None):
     calls = {}
 
     class Agent:
         def __init__(self, **kwargs):
+            if init_error is not None:
+                raise init_error
             calls["agent"] = kwargs
 
     class Event:
@@ -57,6 +59,8 @@ def _install_fake_veadk(monkeypatch, output: str = "hello"):
 
         async def run_async(self, **kwargs):
             calls["run"] = kwargs
+            if error is not None:
+                raise error
             yield Event()
 
     module = types.ModuleType("veadk")
@@ -95,6 +99,7 @@ def test_veadk_runtime_awaits_runner_and_returns_text(monkeypatch):
     result = VeadkRuntime(get_settings()).generate_reply(_request())
     assert result.content == "hello"
     assert calls["run"]["session_id"] == "2"
+    assert calls["runner"]["app_name"] == "agent_ent"
     assert calls["agent"]["name"] == "agent_1"
     assert calls["agent"]["name"].isidentifier()
 
@@ -140,3 +145,49 @@ def test_external_skill_content_never_enters_system_prompt(client, admin_headers
         instruction = build_instruction(db, db.get(Agent, agent["id"]))
     assert "外部" in instruction
     assert "DANGEROUS_PROMPT" not in instruction
+
+
+def test_veadk_runtime_uses_default_ark_base_url(monkeypatch):
+    calls = _install_fake_veadk(monkeypatch)
+    request = _request()
+    request.model_name = "doubao-test"
+    request.model_provider = "ARK"
+    request.base_url = ""
+    VeadkRuntime(get_settings()).generate_reply(request)
+    assert calls["agent"]["model_api_base"] == "https://ark.cn-beijing.volces.com/api/v3/"
+
+
+def test_veadk_runtime_uses_default_openai_base_url(monkeypatch):
+    calls = _install_fake_veadk(monkeypatch)
+    request = _request()
+    request.model_name = "gpt-test"
+    request.model_provider = "OpenAI"
+    request.base_url = ""
+    VeadkRuntime(get_settings()).generate_reply(request)
+    assert calls["agent"]["model_api_base"] == "https://api.openai.com/v1"
+
+
+def test_veadk_runtime_error_detail_is_sanitized(monkeypatch):
+    request = _request()
+    request.model_name = "secret-model"
+    request.api_key = "secret-key"
+    error = RuntimeError("bad secret-key secret-model")
+    _install_fake_veadk(monkeypatch, error=error)
+    with pytest.raises(APIError) as captured:
+        VeadkRuntime(get_settings()).generate_reply(request)
+    detail = captured.value.detail
+    assert "secret-key" not in detail
+    assert "secret-model" not in detail
+    assert "bad" in detail
+    assert "<model>" in detail
+
+
+def test_veadk_runtime_init_error_is_sanitized(monkeypatch):
+    request = _request()
+    request.api_key = "secret-key"
+    _install_fake_veadk(monkeypatch, init_error=ValueError("invalid secret-key")
+    )
+    with pytest.raises(APIError) as captured:
+        VeadkRuntime(get_settings()).generate_reply(request)
+    assert captured.value.message == "veadk Agent/Runner 初始化失败"
+    assert "secret-key" not in captured.value.detail
