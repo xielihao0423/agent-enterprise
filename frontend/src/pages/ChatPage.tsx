@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
-  Bot, CheckCircle2, Clock3, FileSearch, Hash, LoaderCircle, MessageSquareText,
-  MessagesSquare, Paperclip, Pause, Play, Plus, Radio, Search, SendHorizontal,
+  Bot, Clock3, FileSearch, Hash, LoaderCircle, MessageSquareText,
+  MessagesSquare, Paperclip, Pause, Play, Plus, Search, SendHorizontal,
   Sparkles, SquareX, Trash2, UserRound,
 } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
@@ -16,6 +16,10 @@ type SseStatus = 'idle' | 'connecting' | 'connected' | 'reconnecting' | 'offline
 type StreamEvent = {
   type: string;
   message_id?: string;
+  session_id?: number;
+  title?: string;
+  agent_id?: number;
+  agent_name?: string;
   role?: string;
   content?: string;
   status?: string;
@@ -72,6 +76,7 @@ export default function ChatPage() {
   const readerRef = useRef<ReadableStreamDefaultReader<Uint8Array> | null>(null);
   const streamEndRef = useRef<HTMLDivElement | null>(null);
   const fileRef = useRef<HTMLInputElement | null>(null);
+  const requestedAgentRef = useRef<number | null>(null);
 
   const loadAgents = useCallback(async () => {
     const data = await api<Page<Agent>>('/api/agents?status=active&page_size=100');
@@ -82,6 +87,11 @@ export default function ChatPage() {
   const loadSessions = useCallback(async () => {
     const data = await api<Page<ChatSession>>('/api/sessions?page_size=100');
     setSessions(data.items);
+    const requested = data.items.find((item) => item.id === requestedSession);
+    if (requested && requestedAgentRef.current !== requested.id) {
+      requestedAgentRef.current = requested.id;
+      setSelectedAgent(String(requested.agent_id));
+    }
     setSelectedSession((previous) => {
       if (previous && data.items.some((item) => item.id === previous)) return previous;
       if (requestedSession && data.items.some((item) => item.id === requestedSession)) return requestedSession;
@@ -141,6 +151,13 @@ export default function ChatPage() {
             attachments: event.attachments,
           }));
           if (event.type === 'message_final') setRunningMessageId(null);
+        } else if (event.type === 'session_updated' && event.session_id) {
+          setSessions((items) => items.map((item) => item.id === event.session_id ? {
+            ...item,
+            title: event.title ?? item.title,
+            agent_id: event.agent_id ?? item.agent_id,
+            agent_name: event.agent_name ?? item.agent_name,
+          } : item));
         } else if (event.type === 'status') {
           if (event.status === 'connected') setStatus('connected');
           if ((event.status === 'running' || event.status === 'resumed') && event.message_id) setRunningMessageId(event.message_id);
@@ -189,6 +206,8 @@ export default function ChatPage() {
     const content = input.trim();
     if (!selectedSession || !content || runningMessageId) return;
     setError(''); setRunningMessageId('pending'); setInput('');
+    const optimisticTitle = current?.title === '新会话' ? content.replace(/\s+/g, ' ').trim().slice(0, 80) : null;
+    if (optimisticTitle) setSessions((items) => items.map((item) => item.id === selectedSession ? { ...item, title: optimisticTitle } : item));
     try {
       const result = await api<ChatMessage>(`/api/sessions/${selectedSession}/messages`, {
         method: 'POST', body: JSON.stringify({ content }),
@@ -198,7 +217,7 @@ export default function ChatPage() {
     } catch (err) {
       setInput(content);
       setError(err instanceof Error ? err.message : '发送失败');
-      await loadMessages(selectedSession);
+      await Promise.all([loadMessages(selectedSession), loadSessions()]);
     } finally { setRunningMessageId(null); }
   }
 
@@ -209,18 +228,6 @@ export default function ChatPage() {
       await api(`/api/sessions/${selectedSession}/${action}`, { method: 'POST' });
       await Promise.all([loadMessages(selectedSession), loadSessions()]);
     } catch (err) { setError(err instanceof Error ? err.message : '操作失败'); }
-    finally { setBusy(''); }
-  }
-
-  async function switchAgent(nextAgentId: string) {
-    if (!selectedSession || !nextAgentId || Number(nextAgentId) === current?.agent_id) return;
-    setBusy('agent'); setError('');
-    try {
-      const updated = await api<ChatSession>(`/api/sessions/${selectedSession}/agent`, { method: 'PUT', body: JSON.stringify({ agent_id: Number(nextAgentId) }) });
-      setSelectedAgent(String(updated.agent_id));
-      setSessions((items) => items.map((item) => item.id === updated.id ? updated : item));
-      await loadSessions();
-    } catch (err) { setError(err instanceof Error ? err.message : 'Agent 切换失败'); }
     finally { setBusy(''); }
   }
 
@@ -246,12 +253,14 @@ export default function ChatPage() {
     finally { setBusy(''); if (fileRef.current) fileRef.current.value = ''; }
   }
 
-  const current = sessions.find((item) => item.id === selectedSession) ?? null;
+  const agentSessions = sessions.filter((session) => !selectedAgent || session.agent_id === Number(selectedAgent));
   useEffect(() => {
-    if (current && agents.some((agent) => agent.id === current.agent_id)) setSelectedAgent(String(current.agent_id));
-  }, [current?.id, current?.agent_id, agents]);
+    if (!selectedAgent) { setSelectedSession(null); return; }
+    setSelectedSession((previous) => previous && agentSessions.some((item) => item.id === previous) ? previous : agentSessions[0]?.id ?? null);
+  }, [selectedAgent, sessions]);
 
-  const visibleSessions = sessions.filter((session) => {
+  const current = agentSessions.find((item) => item.id === selectedSession) ?? null;
+  const visibleSessions = agentSessions.filter((session) => {
     if (sessionFilter !== 'all' && session.status !== sessionFilter) return false;
     const keyword = search.trim().toLowerCase();
     if (!keyword) return true;
@@ -266,13 +275,18 @@ export default function ChatPage() {
           <div className="flex items-center justify-between gap-3">
             <div>
               <h2 className="flex items-center gap-2 text-sm font-semibold text-ink"><MessagesSquare size={17} className="text-brand" />Session 管理</h2>
-              <p className="mt-0.5 text-[10px] text-muted">{sessions.length} 个会话 · 独立上下文</p>
+              <p className="mt-0.5 text-[10px] text-muted">当前 Agent {agentSessions.length} 个 · 全部 {sessions.length} 个</p>
             </div>
             <button className="app-primary !min-h-[30px] !px-2.5 !text-[11px]" onClick={() => void createSession()} disabled={!selectedAgent || busy === 'create'}>
               {busy === 'create' ? <LoaderCircle size={13} className="animate-spin" /> : <Plus size={13} />}新建
             </button>
           </div>
           <p className="mt-2 text-[10px] text-muted">点击即创建；首条消息自动成为 Session 标题。</p>
+          <label className="mt-3 grid gap-1 text-[10px] font-semibold text-muted">当前 Agent（筛选 Session 并决定新建归属）
+            <select className="app-select !py-2 !text-xs" value={selectedAgent} onChange={(event) => setSelectedAgent(event.target.value)} aria-label="当前 Agent">
+              {agents.map((agent) => <option key={agent.id} value={agent.id}>{agent.name}</option>)}
+            </select>
+          </label>
           <div className="mt-3 flex gap-2">
             <label className="relative min-w-0 flex-1">
               <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted" />
@@ -329,9 +343,7 @@ export default function ChatPage() {
                     <div className="flex flex-wrap items-center gap-2"><h2 className="truncate text-sm font-semibold text-ink">{current.title}</h2><StatusPill status={current.status} /></div>
                     <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[10px] text-muted">
                       <CopySessionKey id={current.id} value={current.session_key} compact />
-                      <select className="max-w-44 rounded border border-line bg-white px-1.5 py-0.5 text-[10px] font-semibold text-ink600 outline-none focus:border-brand" value={current.agent_id} disabled={current.status !== 'active' || busy === 'agent'} onChange={(event) => void switchAgent(event.target.value)} aria-label="切换当前 Session Agent">
-                        {agents.map((agent) => <option key={agent.id} value={agent.id}>{agent.name}</option>)}
-                      </select><span>·</span><span>{messages.length} 条消息</span><span>·</span><span>{traces.length} 次运行</span>
+                      <span className="font-semibold text-ink600">{current.agent_name}</span><span>·</span><span>{messages.length} 条消息</span><span>·</span><span>{traces.length} 次运行</span>
                     </div>
                   </div>
                 </div>
@@ -356,7 +368,7 @@ export default function ChatPage() {
                     <article key={message.message_id} className="flex flex-row-reverse gap-3">
                       <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-slate-700 text-white"><UserRound size={15} /></span>
                       <div className="max-w-[82%] rounded-2xl rounded-tr-sm border border-brand bg-brand px-4 py-3 text-white shadow-sm">
-                        <div className="mb-1.5 flex items-center gap-2 text-[10px] text-indigo-100"><strong>我</strong><span>{new Date(message.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span><StatusPill status={message.status} /></div>
+                        <div className="mb-1.5 flex items-center gap-2 text-[10px] text-indigo-100"><strong>我</strong><span>{new Date(message.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>{message.status !== 'final' ? <StatusPill status={message.status} /> : null}</div>
                         <div className="text-[13px] leading-6 [&_p]:my-1.5"><ReactMarkdown>{message.content}</ReactMarkdown></div>
                         {message.attachments.length ? <div className="mt-2 flex flex-wrap gap-1.5">{message.attachments.map((attachment, index) => <span key={index} className="inline-flex items-center gap-1 rounded bg-white/15 px-2 py-1 text-[10px]"><Paperclip size={11} />{String(attachment.filename ?? attachment.name ?? `附件 ${index + 1}`)}</span>)}</div> : null}
                       </div>
@@ -366,11 +378,11 @@ export default function ChatPage() {
                     <article key={message.message_id} className="flex gap-3">
                       <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-brand-soft text-brand"><Bot size={15} /></span>
                       <div className="grid min-w-0 flex-1 content-start gap-3">
-                        {trace ? <div className="flex flex-wrap items-center gap-2 text-[10px] text-muted"><span className="inline-flex items-center gap-1 font-mono"><Hash size={11} />trace_{String(trace.id).padStart(6, '0')}</span><StatusPill status={trace.status} /><span>{trace.duration_ms}ms</span><span>{trace.tool_calls.length} 个工具调用</span></div> : null}
+                        {trace ? <div className="flex flex-wrap items-center gap-2 text-[10px] text-muted"><span className="inline-flex items-center gap-1 font-mono"><Hash size={11} />{trace.trace_key || `trace_${trace.id}`}</span><StatusPill status={trace.status} /><span>{trace.duration_ms}ms</span><span>{trace.tool_calls.length} 个工具调用</span></div> : null}
                         {trace ? <TraceTimeline trace={trace} /> : null}
                         {trace?.error ? <p className="rounded-lg border border-danger/20 bg-dangerBg px-3 py-2 text-xs text-danger">{trace.error}</p> : null}
                         <div className="w-full rounded-2xl rounded-tl-sm border border-lineSoft bg-white px-4 py-3 text-ink shadow-sm">
-                          <div className="mb-1.5 flex items-center gap-2 text-[10px] text-muted"><strong>{current.agent_name || 'Agent'}</strong><span>{new Date(message.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span><StatusPill status={message.status} /></div>
+                          <div className="mb-1.5 flex items-center gap-2 text-[10px] text-muted"><strong>{current.agent_name || 'Agent'}</strong><span>{new Date(message.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>{message.status !== 'final' ? <StatusPill status={message.status} /> : null}</div>
                           <div className="text-[13px] leading-6 [&_p]:my-1.5 [&_pre]:max-w-full [&_pre]:overflow-auto [&_pre]:rounded-lg [&_pre]:bg-slate-950 [&_pre]:p-3 [&_pre]:text-[11px] [&_pre]:text-slate-100"><ReactMarkdown>{message.content || (message.status === 'draft' ? '正在生成回复…' : '')}</ReactMarkdown></div>
                           {Object.keys(message.token_usage || {}).length ? <p className="mt-2 text-[10px] text-muted">Tokens {Number(message.token_usage.total_tokens ?? 0)}</p> : null}
                         </div>
@@ -400,12 +412,10 @@ export default function ChatPage() {
                   <div className="flex items-center gap-2">
                     <button type="button" className="app-ghost !min-h-[28px] !px-2 !text-[11px]" disabled={current.status !== 'active' || busy === 'attachment'} onClick={() => fileRef.current?.click()}><Paperclip size={12} />{busy === 'attachment' ? '上传中…' : '附件'}</button>
                     <input ref={fileRef} className="hidden" type="file" onChange={(event) => void upload(event.target.files?.[0])} />
-                    <span className="hidden items-center gap-1 text-[10px] text-muted sm:inline-flex"><Radio size={11} />先落库，再推送 SSE</span>
                   </div>
                   <button className="app-primary !min-h-[30px] !px-4 !text-[11px]" disabled={!input.trim() || current.status !== 'active' || Boolean(runningMessageId)}><SendHorizontal size={13} />发送</button>
                 </div>
               </div>
-              <div className="mx-auto mt-1.5 flex max-w-4xl items-center justify-between text-[10px] text-muted"><span className="inline-flex items-center gap-1"><CheckCircle2 size={11} />草稿与最终消息按 Message ID 原位更新</span><span>{current.session_key}</span></div>
             </form>
           </>
         )}

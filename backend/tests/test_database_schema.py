@@ -82,11 +82,22 @@ def test_sqlite_migration_backfills_random_session_ids(tmp_path, monkeypatch):
         connection.execute(text("CREATE TABLE sessions (id INTEGER PRIMARY KEY)"))
         connection.execute(text("CREATE TABLE models (id INTEGER PRIMARY KEY)"))
         connection.execute(text("CREATE TABLE feishu_bots (id INTEGER PRIMARY KEY)"))
+        connection.execute(text("CREATE TABLE execution_traces (id INTEGER PRIMARY KEY)"))
         connection.execute(text("INSERT INTO sessions (id) VALUES (1), (2)"))
+        connection.execute(text("INSERT INTO execution_traces (id) VALUES (1), (2)"))
     monkeypatch.setattr("app.main.get_engine", lambda: engine)
     ensure_sqlite_columns()
     with engine.connect() as connection:
         rows = connection.execute(text("SELECT public_id FROM sessions ORDER BY id")).scalars().all()
+        trace_rows = connection.execute(text("SELECT public_id FROM execution_traces ORDER BY id")).scalars().all()
     assert len(rows) == 2
     assert len(set(rows)) == 2
     assert all(value.startswith("sess_") for value in rows)
+    assert len(set(trace_rows)) == 2
+    assert all(value.startswith("trace_") for value in trace_rows)
+
+
+def test_trace_has_persistent_random_public_id():
+    table = Base.metadata.tables["execution_traces"]
+    assert "public_id" in table.columns
+    assert table.columns.public_id.unique

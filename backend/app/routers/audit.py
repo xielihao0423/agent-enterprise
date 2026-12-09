@@ -90,6 +90,7 @@ def conversation_audits(
         items.append(
             ConversationAuditEntry(
                 trace_id=trace.id,
+                trace_key=trace.trace_key,
                 agent_id=trace.agent_id,
                 agent_name=agent.name if agent else f"Agent {trace.agent_id}",
                 session_id=trace.session_id,

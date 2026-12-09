@@ -77,3 +77,12 @@
 - [x] 11.2 升级 `lark-oapi==1.9.0`，使用官方 `register_app` OAuth Device Flow、`create_only=True`、应用名称预置和最小机器人 addons 权限。
 - [x] 11.3 使用真实官方授权 URL 和标准 QR SVG，删除伪二维码及手工 Secret 确认接口；后台轮询成功自动加密凭据并启动长连接，支持失败和重新扫码。
 - [x] 11.4 通过 45 项 Session/飞书/迁移/审计定向测试及前端 TypeScript/Vite 构建。
+
+## 12. 会话标识、标题与 Agent 工作区调整
+
+- [x] 12.1 ToolCall 改为当前 Trace 内顺序号，不再暴露全局数据库 ID；ExecutionTrace 新增持久化随机公开 ID 与 SQLite 回填。
+- [x] 12.2 首条消息落库后立即发布 `session_updated`，前端同时乐观更新标题；失败时重新读取服务端状态。
+- [x] 12.3 移除先落库/草稿更新等内部说明和正常消息的 Final 标签；ToolCall 展示只保留顺序、状态与耗时。
+- [x] 12.4 Session 列表和详情展示输入、输出及总 Token；汇总来自 TokenUsage。
+- [x] 12.5 Agent 选择器移到 Session 工作区顶部，只负责筛选和新建；移除已有会话 Agent 修改 API，保持历史 Agent 不变。
+- [x] 12.6 通过 59 项相关后端测试及前端 TypeScript/Vite 构建，恢复并验证 Session 删除回归用例。

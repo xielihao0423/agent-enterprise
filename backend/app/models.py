@@ -13,6 +13,10 @@ def new_session_public_id() -> str:
     return f"sess_{uuid.uuid4().hex[:20]}"
 
 
+def new_trace_public_id() -> str:
+    return f"trace_{uuid.uuid4().hex[:20]}"
+
+
 class Base(DeclarativeBase):
     pass
 
@@ -264,6 +268,7 @@ class ExecutionTrace(TimestampMixin, Base):
     __tablename__ = "execution_traces"
 
     id: Mapped[int] = mapped_column(primary_key=True)
+    public_id: Mapped[str] = mapped_column(String(64), unique=True, index=True, default=new_trace_public_id)
     agent_id: Mapped[int] = mapped_column(ForeignKey("agents.id", ondelete="CASCADE"), index=True)
     session_id: Mapped[int] = mapped_column(ForeignKey("sessions.id", ondelete="CASCADE"), index=True)
     message_id: Mapped[str] = mapped_column(String(64), index=True)
@@ -273,6 +278,10 @@ class ExecutionTrace(TimestampMixin, Base):
     events: Mapped[list[dict]] = mapped_column(JSON, default=list)
 
     tool_calls: Mapped[list["ToolCall"]] = relationship(back_populates="trace", cascade="all, delete-orphan", order_by="ToolCall.id")
+
+    @property
+    def trace_key(self) -> str:
+        return self.public_id or f"trace_{self.id:020d}"
 
 
 class ToolCall(TimestampMixin, Base):

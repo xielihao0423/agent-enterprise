@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ArrowLeft, Bot, Clock3, FileText, Hash, MessageSquareText, Trash2, UserRound, Wrench } from 'lucide-react';
+import { ArrowLeft, Bot, Clock3, Coins, FileText, Hash, MessageSquareText, Trash2, UserRound, Wrench } from 'lucide-react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import ReactMarkdown from 'react-markdown';
 import { api } from '../lib/api';
@@ -39,13 +39,16 @@ export default function SessionDetailPage() {
       />
       <ErrorText error={error} />
       {session ? (
-        <div className="mb-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+        <div className="mb-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
           {[
             { label: 'Session ID', value: session.session_key, icon: Hash },
             { label: 'Agent', value: session.agent_name, icon: Bot },
             { label: '消息 / 运行', value: `${session.message_count} / ${session.trace_count}`, icon: MessageSquareText },
             { label: '工具调用', value: String(session.tool_call_count), icon: Wrench },
             { label: '最近活动', value: session.last_message_at ? new Date(session.last_message_at).toLocaleString() : '暂无消息', icon: Clock3 },
+            { label: '输入 Token', value: String(session.prompt_tokens), icon: Coins },
+            { label: '输出 Token', value: String(session.completion_tokens), icon: Coins },
+            { label: '总 Token', value: String(session.total_tokens), icon: Coins },
           ].map((item) => <div key={item.label} className="app-card flex items-center gap-3 p-3.5"><span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-brand-soft text-brand"><item.icon size={15} /></span><div className="min-w-0"><p className="text-[10px] text-muted">{item.label}</p><strong className="block truncate text-xs text-ink" title={item.value}>{item.value}</strong></div></div>)}
         </div>
       ) : null}
@@ -59,7 +62,7 @@ export default function SessionDetailPage() {
               return <article key={message.message_id} className={`flex gap-2.5 ${isUser ? 'flex-row-reverse' : ''}`}>
                 <span className={`grid h-7 w-7 shrink-0 place-items-center rounded-lg ${isUser ? 'bg-slate-700 text-white' : 'bg-brand-soft text-brand'}`}>{isUser ? <UserRound size={13} /> : <Bot size={13} />}</span>
                 <div className={`max-w-[86%] rounded-xl border p-3 ${isUser ? 'border-brand/20 bg-brand-soft/60' : 'border-lineSoft bg-white'}`}>
-                  <div className="flex flex-wrap items-center gap-2 text-[10px] text-muted"><strong>{isUser ? '用户' : session?.agent_name || 'Agent'}</strong><StatusPill status={message.status} /><span>{new Date(message.created_at).toLocaleString()}</span></div>
+                  <div className="flex flex-wrap items-center gap-2 text-[10px] text-muted"><strong>{isUser ? '用户' : session?.agent_name || 'Agent'}</strong>{message.status !== 'final' ? <StatusPill status={message.status} /> : null}<span>{new Date(message.created_at).toLocaleString()}</span></div>
                   <div className="mt-2 text-[13px] leading-6 [&_p]:my-1.5 [&_pre]:overflow-auto [&_pre]:rounded [&_pre]:bg-slate-950 [&_pre]:p-2 [&_pre]:text-slate-100"><ReactMarkdown>{message.content}</ReactMarkdown></div>
                   <code className="mt-2 block break-all text-[9px] text-muted">message_id={message.message_id}</code>
                 </div>
@@ -74,7 +77,7 @@ export default function SessionDetailPage() {
           <div className="max-h-[760px] space-y-3 overflow-y-auto p-4">
             {traces.map((trace, index) => <details key={trace.id} className="rounded-xl border border-lineSoft bg-white" open={index === 0}>
               <summary className="cursor-pointer list-none px-3.5 py-3">
-                <span className="flex flex-wrap items-center gap-2"><strong className="font-mono text-xs">trace_{String(trace.id).padStart(6, '0')}</strong><StatusPill status={trace.status} /><span className="ml-auto text-[10px] text-muted">{trace.duration_ms}ms</span></span>
+                <span className="flex flex-wrap items-center gap-2"><strong className="font-mono text-xs">{trace.trace_key || `trace_${trace.id}`}</strong><StatusPill status={trace.status} /><span className="ml-auto text-[10px] text-muted">{trace.duration_ms}ms</span></span>
                 <span className="mt-1 block text-[10px] text-muted">{new Date(trace.created_at).toLocaleString()} · {trace.tool_calls.length} 个工具 · message {trace.message_id.slice(0, 12)}…</span>
               </summary>
               <div className="space-y-3 border-t border-lineSoft p-3">

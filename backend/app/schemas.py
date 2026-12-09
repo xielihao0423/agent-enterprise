@@ -369,10 +369,6 @@ class SessionCreate(BaseModel):
     title: str = "新会话"
 
 
-class SessionAgentUpdate(BaseModel):
-    agent_id: int = Field(gt=0)
-
-
 class SessionResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -391,6 +387,9 @@ class SessionResponse(BaseModel):
     message_count: int = 0
     trace_count: int = 0
     tool_call_count: int = 0
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
+    total_tokens: int = 0
     last_message_at: datetime | None = None
 
 
@@ -440,6 +439,7 @@ class ExecutionTraceResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
+    trace_key: str = ""
     agent_id: int
     session_id: int
     message_id: str
@@ -455,6 +455,7 @@ class ConversationAuditEntry(BaseModel):
     """A complete Agent run with its messages and persisted tool payloads."""
 
     trace_id: int
+    trace_key: str
     agent_id: int
     agent_name: str
     session_id: int

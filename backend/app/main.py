@@ -60,6 +60,9 @@ def ensure_sqlite_columns() -> None:
         "sessions": {
             "public_id": "ALTER TABLE sessions ADD COLUMN public_id VARCHAR(64)",
         },
+        "execution_traces": {
+            "public_id": "ALTER TABLE execution_traces ADD COLUMN public_id VARCHAR(64)",
+        },
         "feishu_bots": {
             "binding_code": "ALTER TABLE feishu_bots ADD COLUMN binding_code VARCHAR(64)",
             "binding_payload": "ALTER TABLE feishu_bots ADD COLUMN binding_payload TEXT NOT NULL DEFAULT ''",
@@ -74,13 +77,14 @@ def ensure_sqlite_columns() -> None:
                     connection.execute(text(statement))
         import uuid
 
-        rows = connection.execute(text("SELECT id FROM sessions WHERE public_id IS NULL OR public_id = ''")).all()
-        for row in rows:
-            connection.execute(
-                text("UPDATE sessions SET public_id = :public_id WHERE id = :id"),
-                {"public_id": f"sess_{uuid.uuid4().hex[:20]}", "id": row.id},
-            )
-        connection.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS ix_sessions_public_id ON sessions (public_id)"))
+        for table, prefix in (("sessions", "sess"), ("execution_traces", "trace")):
+            rows = connection.execute(text(f"SELECT id FROM {table} WHERE public_id IS NULL OR public_id = ''")).all()
+            for row in rows:
+                connection.execute(
+                    text(f"UPDATE {table} SET public_id = :public_id WHERE id = :id"),
+                    {"public_id": f"{prefix}_{uuid.uuid4().hex[:20]}", "id": row.id},
+                )
+            connection.execute(text(f"CREATE UNIQUE INDEX IF NOT EXISTS ix_{table}_public_id ON {table} (public_id)"))
         connection.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS ix_feishu_bots_binding_code ON feishu_bots (binding_code)"))
 
 

@@ -41,15 +41,15 @@ export function PayloadBlock({ label, value }: { label: string; value: unknown }
   );
 }
 
-export function ToolCallDetails({ call, defaultOpen = false }: { call: ToolCall; defaultOpen?: boolean }) {
+export function ToolCallDetails({ call, callIndex, defaultOpen = false }: { call: ToolCall; callIndex: number; defaultOpen?: boolean }) {
   return (
     <details className="group overflow-hidden rounded-xl border border-lineSoft bg-white shadow-sm" open={defaultOpen}>
       <summary className="flex cursor-pointer list-none flex-wrap items-center gap-2 px-3 py-2.5 text-xs hover:bg-canvas/70">
         <ChevronRight size={13} className="text-muted transition group-open:rotate-90" />
         <span className="grid h-6 w-6 place-items-center rounded-md bg-violetBg text-violet"><Wrench size={13} /></span>
-        <strong className="font-mono text-ink">#{call.id} {call.tool_name}</strong>
+        <strong className="font-mono text-ink">#{callIndex} {call.tool_name}</strong>
         <StatusPill status={call.status} />
-        <span className="ml-auto text-[10px] text-muted">{call.duration_ms}ms · ToolCall ID {call.id}</span>
+        <span className="ml-auto text-[10px] text-muted">{call.duration_ms}ms</span>
       </summary>
       <div className="grid grid-cols-1 gap-3 border-t border-lineSoft bg-canvas/40 p-3">
         <PayloadBlock label="Input / 输入参数" value={call.input} />
@@ -102,7 +102,10 @@ export function TraceTimeline({ trace, defaultOpen = false }: { trace: Trace; de
   items.sort((left, right) => left.sequence - right.sequence || left.at - right.at);
 
   if (!items.length) return null;
-  return <div className="grid w-full gap-2">{items.map((item) => item.event
-    ? <ThoughtDetails key={item.key} event={item.event} defaultOpen />
-    : <ToolCallDetails key={item.key} call={item.call!} defaultOpen={defaultOpen} />)}</div>;
+  let callIndex = 0;
+  return <div className="grid w-full gap-2">{items.map((item) => {
+    if (item.event) return <ThoughtDetails key={item.key} event={item.event} defaultOpen />;
+    callIndex += 1;
+    return <ToolCallDetails key={item.key} call={item.call!} callIndex={callIndex} defaultOpen={defaultOpen} />;
+  })}</div>;
 }

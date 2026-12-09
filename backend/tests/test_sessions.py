@@ -72,6 +72,8 @@ def test_execution_trace_and_tool_call_are_recorded(client: TestClient, admin_he
     trace = response.json()["items"][0]
     assert trace["status"] == "success"
     assert trace["tool_calls"][0]["tool_name"] == "stub_tool"
+    assert trace["trace_key"].startswith("trace_")
+    assert trace["trace_key"] != f"trace_{trace['id']:08d}"
 
 
 def test_token_usage_is_recorded(client: TestClient, admin_headers):
@@ -81,6 +83,10 @@ def test_token_usage_is_recorded(client: TestClient, admin_headers):
     usage = client.get("/api/audit/token-usage", headers=admin_headers).json()
     assert usage["total"] == 1
     assert usage["items"][0]["total_tokens"] == 15
+    detail = client.get(f"/api/sessions/{session['id']}", headers=admin_headers).json()
+    assert detail["prompt_tokens"] == 10
+    assert detail["completion_tokens"] == 5
+    assert detail["total_tokens"] == 15
 
 
 def test_closed_session_rejects_new_message(client: TestClient, admin_headers):
@@ -125,23 +131,24 @@ def test_session_public_ids_are_random_and_persistent(client: TestClient, admin_
     assert client.get(f"/api/sessions/{first['id']}", headers=admin_headers).json()["session_key"] == first["session_key"]
 
 
-def test_first_message_becomes_session_title_only_once(client: TestClient, admin_headers):
+def test_first_message_becomes_session_title_only_once(client: TestClient, admin_headers, monkeypatch):
     agent = create_agent(client, admin_headers)
     session = create_session(client, admin_headers, agent["id"], title="新会话")
+    events = []
+    monkeypatch.setattr(client.app.state.event_bus, "publish_threadsafe", lambda session_id, event: events.append(event))
     client.post(f"/api/sessions/{session['id']}/messages", headers=admin_headers, json={"content": "  第一条消息\n作为标题  "})
     assert client.get(f"/api/sessions/{session['id']}", headers=admin_headers).json()["title"] == "第一条消息 作为标题"
+    assert [event["title"] for event in events if event["type"] == "session_updated"] == ["第一条消息 作为标题"]
     client.post(f"/api/sessions/{session['id']}/messages", headers=admin_headers, json={"content": "第二条消息"})
     assert client.get(f"/api/sessions/{session['id']}", headers=admin_headers).json()["title"] == "第一条消息 作为标题"
 
 
-def test_session_agent_can_be_switched(client: TestClient, admin_headers):
+def test_existing_session_agent_is_immutable(client: TestClient, admin_headers):
     first = create_agent(client, admin_headers, "Agent A")
     second = create_agent(client, admin_headers, "Agent B")
     session = create_session(client, admin_headers, first["id"])
     response = client.put(f"/api/sessions/{session['id']}/agent", headers=admin_headers, json={"agent_id": second["id"]})
-    assert response.status_code == 200
-    assert response.json()["agent_id"] == second["id"]
-    assert response.json()["agent_name"] == "Agent B"
+    assert response.status_code == 404
 
 
 def test_delete_session_removes_related_runtime_data(client: TestClient, admin_headers):

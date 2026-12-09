@@ -177,6 +177,9 @@ export interface ChatSession {
   message_count: number;
   trace_count: number;
   tool_call_count: number;
+  prompt_tokens: number;
+  completion_tokens: number;
+  total_tokens: number;
   last_message_at: string | null;
 }
 
@@ -208,6 +211,7 @@ export interface ToolCall {
 
 export interface Trace {
   id: number;
+  trace_key: string;
   agent_id: number;
   session_id: number;
   message_id: string;
@@ -221,6 +225,7 @@ export interface Trace {
 
 export interface ConversationAuditEntry {
   trace_id: number;
+  trace_key: string;
   agent_id: number;
   agent_name: string;
   session_id: number;

@@ -59,12 +59,13 @@ export default function SessionsPage() {
         </div>
         <ErrorText error={error} />
         {loading ? <Spinner /> : visible.length ? <div className="overflow-x-auto"><table className="w-full text-left text-xs">
-          <thead className="bg-canvas text-[10px] text-muted"><tr><th className="px-4 py-3">Session</th><th>Agent</th><th>状态 / 来源</th><th>消息 / Trace / 工具</th><th>最近活动</th><th className="px-4">操作</th></tr></thead>
+          <thead className="bg-canvas text-[10px] text-muted"><tr><th className="px-4 py-3">Session</th><th>Agent</th><th>状态 / 来源</th><th>消息 / Trace / 工具</th><th>Token 输入 / 输出 / 总计</th><th>最近活动</th><th className="px-4">操作</th></tr></thead>
           <tbody>{visible.map((session) => <tr key={session.id} className="border-t border-lineSoft align-middle hover:bg-canvas/40">
             <td className="min-w-64 px-4 py-3"><div className="flex items-center gap-2"><span className="grid h-8 w-8 place-items-center rounded-lg bg-brand-soft text-brand"><MessagesSquare size={15} /></span><div className="min-w-0"><strong className="block truncate text-ink">{session.title}</strong><CopySessionKey id={session.id} value={session.session_key} compact /></div></div></td>
             <td><span className="inline-flex items-center gap-1.5 whitespace-nowrap"><Bot size={13} className="text-muted" />{session.agent_name}</span></td>
             <td><div className="flex flex-wrap items-center gap-1.5"><StatusPill status={session.status} /><span className="text-[10px] text-muted">{session.source === 'feishu' ? '飞书' : 'Web'}</span></div></td>
             <td><span className="whitespace-nowrap text-ink600">{session.message_count} / {session.trace_count} / {session.tool_call_count}</span></td>
+            <td><span className="whitespace-nowrap font-mono text-[11px] text-ink600">{session.prompt_tokens} / {session.completion_tokens} / <strong>{session.total_tokens}</strong></span></td>
             <td><span className="inline-flex items-center gap-1 whitespace-nowrap text-muted"><Clock3 size={12} />{new Date(session.last_message_at || session.created_at).toLocaleString()}</span></td>
             <td className="px-4 py-3"><div className="flex gap-1.5"><Link className="app-ghost !min-h-[28px] !px-2 !text-[11px]" to={`/chat?session_id=${session.id}`}><Play size={12} />继续对话</Link><Link className="app-ghost !min-h-[28px] !px-2 !text-[11px]" to={`/sessions/${session.id}`}><FileSearch size={12} />详情</Link><button className="app-danger !min-h-[28px] !px-2 !text-[11px]" onClick={() => void remove(session)}><Trash2 size={12} />删除</button></div></td>
           </tr>)}</tbody>

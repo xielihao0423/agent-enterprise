@@ -31,7 +31,6 @@ from app.schemas import (
     MessageResponse,
     MessageSend,
     Page,
-    SessionAgentUpdate,
     SessionCreate,
     SessionResponse,
 )
@@ -56,8 +55,18 @@ def serialize_message(message: Message) -> MessageResponse:
 
 def serialize_session(db: Session, session: ChatSession) -> SessionResponse:
     """Add stable display identity and list metadata without changing storage."""
+    token_totals = db.execute(
+        select(
+            func.coalesce(func.sum(TokenUsage.prompt_tokens), 0),
+            func.coalesce(func.sum(TokenUsage.completion_tokens), 0),
+            func.coalesce(func.sum(TokenUsage.total_tokens), 0),
+        ).where(TokenUsage.session_id == session.id)
+    ).one()
     data = as_dict(session)
     data.update(
+        prompt_tokens=int(token_totals[0]),
+        completion_tokens=int(token_totals[1]),
+        total_tokens=int(token_totals[2]),
         session_key=session.public_id or f"sess_{session.id:06d}",
         agent_name=session.agent.name if session.agent else f"Agent {session.agent_id}",
         message_count=db.scalar(select(func.count(Message.id)).where(Message.session_id == session.id)) or 0,
@@ -176,35 +185,6 @@ def delete_session(
     db.delete(session)
     db.commit()
     bus.publish_threadsafe(session_id, {"type": "session_deleted", "session_id": session_id})
-
-
-@router.put("/{session_id}/agent", response_model=SessionResponse)
-def switch_session_agent(
-    session_id: int,
-    payload: SessionAgentUpdate,
-    db: Session = Depends(get_db),
-    user: User = Depends(current_user),
-):
-    session = get_object_or_404(db, ChatSession, session_id)
-    ensure_session_access(session, user)
-    if session.status != "active":
-        raise APIError("VALIDATION_ERROR", "已关闭会话不能切换 Agent", 422)
-    agent = get_object_or_404(db, Agent, payload.agent_id)
-    if agent.status != "active":
-        raise APIError("VALIDATION_ERROR", "仅可切换至 active Agent", 422)
-    previous_agent_id = session.agent_id
-    if previous_agent_id != agent.id:
-        session.agent_id = agent.id
-        record_audit(
-            db,
-            user.username,
-            "switch_agent",
-            "session",
-            session.id,
-            {"session_key": session.public_id, "from_agent_id": previous_agent_id, "to_agent_id": agent.id, "to_agent_name": agent.name},
-        )
-        db.commit()
-    return serialize_session(db, session)
 
 
 @router.get("/{session_id}/messages", response_model=Page[MessageResponse])
@@ -389,9 +369,11 @@ async def send_message(
     if model_binding is None or model_binding.model is None:
         raise APIError("VALIDATION_ERROR", "Agent 未绑定模型，请先在 Agent 详情的模型 Tab 完成配置", 422)
 
+    title_changed = False
     if session.title == "新会话" and payload.content.strip():
         title = " ".join(payload.content.strip().split())[:80]
         session.title = title
+        title_changed = True
         record_audit(
             db,
             user.username,
@@ -411,6 +393,11 @@ async def send_message(
     )
     db.add(user_message)
     db.commit()
+    if title_changed:
+        bus.publish_threadsafe(
+            session.id,
+            {"type": "session_updated", "session_id": session.id, "title": session.title, "agent_id": session.agent_id, "agent_name": session.agent.name},
+        )
     bus.publish_threadsafe(session.id, {"type": "message", "message_id": user_message.message_id, "role": "user", "content": user_message.content, "status": "final"})
 
     assistant_message = Message(
