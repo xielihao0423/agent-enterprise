@@ -111,3 +111,46 @@ def test_webhook_url_verification(client: TestClient, admin_headers, monkeypatch
         db.commit()
     response = client.post(f"/api/feishu/webhook/{bot['id']}", json={"token": "token-test", "type": "url_verification", "challenge": "challenge-value"})
     assert response.json()["challenge"] == "challenge-value"
+
+
+def test_long_connection_worker_import_contract():
+    from app.routers.feishu import _process_feishu_message
+
+    assert callable(_process_feishu_message)
+
+
+def test_shared_message_helper_sends_exactly_once(client: TestClient, admin_headers, monkeypatch):
+    import asyncio
+
+    from app.config import get_settings
+    from app.database import get_session_factory
+    from app.events import EventBus
+    from app.models import FeishuBot, Message
+    from app.routers.feishu import _process_feishu_message
+    from tests.conftest import StubRuntime, create_model
+
+    agent = create_agent(client, admin_headers)
+    model = create_model(client, admin_headers)
+    client.put(f"/api/agents/{agent['id']}/model-binding", headers=admin_headers, json={"model_id": model["id"]})
+    bot_data = create_bot(client, admin_headers, agent["id"])
+    sent = []
+    monkeypatch.setattr("app.routers.feishu.send_feishu_text", lambda bot, content, chat_id, receive_id_type, settings: sent.append(content) or {"ok": True})
+    with get_session_factory()() as db:
+        bot = db.get(FeishuBot, bot_data["id"])
+        session_id, result, send_result = asyncio.run(
+            _process_feishu_message(
+                db,
+                bot,
+                "oc_single_delivery",
+                "你好",
+                [],
+                EventBus(),
+                StubRuntime("只回复一次"),
+                get_settings(),
+            )
+        )
+        message_count = db.query(Message).filter_by(session_id=session_id).count()
+    assert result.content == "只回复一次"
+    assert send_result == {"ok": True}
+    assert sent == ["只回复一次"]
+    assert message_count == 2

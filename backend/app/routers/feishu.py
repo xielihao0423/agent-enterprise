@@ -2,7 +2,7 @@ import json
 import secrets
 import uuid
 from datetime import datetime, timedelta, timezone
-from typing import Any
+from typing import Any, Callable
 
 from fastapi import APIRouter, Depends, Request
 from sqlalchemy import select
@@ -189,6 +189,37 @@ def _message_content(message: dict[str, Any]) -> tuple[str, list[dict[str, Any]]
     return text, attachments
 
 
+async def _process_feishu_message(
+    db: Session,
+    bot: FeishuBot,
+    chat_id: str,
+    text: str,
+    attachments: list[dict[str, Any]],
+    bus: EventBus | Any,
+    runtime,
+    settings: Settings,
+) -> tuple[int, Message, dict[str, Any]]:
+    """Shared Webhook/WebSocket path: persist, generate, then send exactly once."""
+    session = db.scalar(select(ChatSession).where(ChatSession.source == "feishu", ChatSession.external_id == chat_id))
+    if session is None:
+        session = ChatSession(agent_id=bot.agent_id, user_id=None, title=f"飞书会话 {chat_id[-6:]}", source="feishu", external_id=chat_id)
+        db.add(session)
+        db.commit()
+    user_message = Message(session_id=session.id, role="user", content=text, status="final", message_id=uuid.uuid4().hex, attachments=attachments)
+    assistant_message = Message(session_id=session.id, role="assistant", content="", status="draft", message_id=uuid.uuid4().hex, parent_message_id=user_message.message_id)
+    trace = ExecutionTrace(agent_id=session.agent_id, session_id=session.id, message_id=assistant_message.message_id, status="running")
+    db.add_all([user_message, assistant_message, trace])
+    db.commit()
+    publish: Callable[[int, dict[str, Any]], None] = bus.publish_threadsafe
+    publish(session.id, {"type": "message", "message_id": user_message.message_id, "role": "user", "content": text, "status": "final"})
+    try:
+        result = await _generate_and_persist(db, session, assistant_message, trace, text, [{"role": "user", "content": text}], bus, runtime, settings, __import__("threading").Event())
+    except Exception as exc:
+        raise APIError("RUNTIME_ERROR", "飞书消息处理失败", 500, type(exc).__name__) from exc
+    send_result = send_feishu_text(bot, result.content, chat_id, "chat_id", settings)
+    return session.id, result, send_result
+
+
 @router.post("/feishu/webhook/{bot_id}")
 async def feishu_webhook(
     bot_id: int,
@@ -212,21 +243,13 @@ async def feishu_webhook(
     if not message or not message.get("chat_id"):
         return {"success": False, "message": "忽略非消息事件"}
     chat_id = message["chat_id"]
-    session = db.scalar(select(ChatSession).where(ChatSession.source == "feishu", ChatSession.external_id == chat_id))
-    if session is None:
-        session = ChatSession(agent_id=bot.agent_id, user_id=None, title=f"飞书会话 {chat_id[-6:]}", source="feishu", external_id=chat_id)
-        db.add(session)
-        db.commit()
-    text, attachments = _message_content(message)
-    user_message = Message(session_id=session.id, role="user", content=text, status="final", message_id=uuid.uuid4().hex, attachments=attachments)
-    assistant_message = Message(session_id=session.id, role="assistant", content="", status="draft", message_id=uuid.uuid4().hex, parent_message_id=user_message.message_id)
-    trace = ExecutionTrace(agent_id=session.agent_id, session_id=session.id, message_id=assistant_message.message_id, status="running")
-    db.add_all([user_message, assistant_message, trace])
-    db.commit()
-    bus.publish_threadsafe(session.id, {"type": "message", "message_id": user_message.message_id, "role": "user", "content": text, "status": "final"})
-    try:
-        result = await _generate_and_persist(db, session, assistant_message, trace, text, [{"role": "user", "content": text}], bus, runtime, settings, __import__("threading").Event())
-    except Exception as exc:
-        raise APIError("RUNTIME_ERROR", "飞书消息处理失败", 500, type(exc).__name__) from exc
-    send_result = send_feishu_text(bot, result.content, chat_id, "chat_id", settings)
-    return {"success": True, "session_id": session.id, "message_id": result.message_id, "feishu": send_result}
+    session_id, result, send_result = await _process_feishu_message(
+        db,
+        bot,
+        chat_id,
+        *_message_content(message),
+        bus,
+        runtime,
+        settings,
+    )
+    return {"success": True, "session_id": session_id, "message_id": result.message_id, "feishu": send_result}

@@ -86,3 +86,9 @@
 - [x] 12.4 Session 列表和详情展示输入、输出及总 Token；汇总来自 TokenUsage。
 - [x] 12.5 Agent 选择器移到 Session 工作区顶部，只负责筛选和新建；移除已有会话 Agent 修改 API，保持历史 Agent 不变。
 - [x] 12.6 通过 59 项相关后端测试及前端 TypeScript/Vite 构建，恢复并验证 Session 删除回归用例。
+
+## 13. 飞书长连接消息修复
+
+- [x] 13.1 恢复 `_process_feishu_message` 共享 helper，Webhook 与长连接 worker 复用同一 Session 映射、消息落库、veadk 推理和发送逻辑。
+- [x] 13.2 删除 worker 在 helper 返回后的第二次 `send_feishu_text`，确保每条事件只回复一次。
+- [x] 13.3 新增 worker 导入契约及共享 helper 单次发送测试；飞书模块 9 项测试和 Python 编译通过。

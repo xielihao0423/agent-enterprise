@@ -27,7 +27,6 @@ def _run_feishu_bot(bot_id: int, event_queue: Queue) -> None:
     from app.routers.feishu import _message_content, _process_feishu_message
     from app.runtime import VeadkRuntime
     from app.security import decrypt_secret
-    from app.services import send_feishu_text
 
     settings = get_settings()
     factory = get_session_factory()
@@ -59,7 +58,7 @@ def _run_feishu_bot(bot_id: int, event_queue: Queue) -> None:
                 }
             )
             try:
-                session_id, result, _ = asyncio.run(
+                asyncio.run(
                     _process_feishu_message(
                         db,
                         current_bot,
@@ -71,7 +70,6 @@ def _run_feishu_bot(bot_id: int, event_queue: Queue) -> None:
                         settings,
                     )
                 )
-                send_feishu_text(current_bot, result.content, chat_id, "chat_id", settings)
             except Exception as exc:
                 db.add(
                     RequestLog(

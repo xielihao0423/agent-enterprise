@@ -17,7 +17,7 @@ backend/
     schemas.py      # API request/response 契约
     runtime.py      # veadk Agent/Runner 适配器
     routers/        # auth、Agent、模型、Skill、知识库、记忆、飞书、Session、审计
-  tests/            # 20 个测试模块，178 个测试函数
+  tests/            # 20 个测试模块，180 个测试函数
 frontend/
   src/              # React 管理台、对话页、Session 详情、审计页面
 ```
@@ -30,7 +30,7 @@ frontend/
 4. **Skill 库**：按顺序扫描本机 Skill 目录、全局同名去重、返回每个目录“发现 / 计入”；支持上传 SKILL.md 或 ZIP 包并进入待审批，支持审批通过 / 拒绝与详情查看；外部和上传 Skill 正文不进入 system prompt。
 5. **知识库**：PDF/DOCX/TXT/MD/CSV 上传、分块、本地哈希或 API Embedding、混合检索、Top-K/阈值绑定、试检索、重建索引。
 6. **长期记忆**：Agent/用户/会话三级作用域，自动或手动写入，按查询相关性注入，可按作用域清理。
-7. **飞书机器人**：通过 `lark-oapi 1.9.0 register_app` 官方 OAuth Device Flow 扫码创建应用，`create_only=True`，预置最小机器人基座、单聊/群聊@接收、发送和资源读取权限；真实授权 URL 使用标准 QR 编码，App Secret 加密，1:1 Agent 绑定，支持 Webhook/长连接。
+7. **飞书机器人**：通过 `lark-oapi 1.9.0 register_app` 官方 OAuth Device Flow 扫码创建应用，`create_only=True`，预置最小机器人基座、单聊/群聊@接收、发送和资源读取权限；真实授权 URL 使用标准 QR 编码，App Secret 加密，1:1 Agent 绑定；Webhook 与长连接共用持久化、推理和发送 helper，每条消息只回复一次。
 8. **Runtime Tools**：通过 veadk `Agent(tools=[...])` 原生工具循环提供 `run_shell`、`load_skill`、`install_skill`、`search_knowledge`；其中 `search_knowledge` 复用原生 `LoadKnowledgebaseTool`，以只读平台 Backend 适配 SQLAlchemy 检索；已移除旧的预检索 `kb_search` 人工记录。知识库和 Skill 仅限当前 Agent 的启用绑定；URL 安装只进入待审批；Shell 使用独立 Session 工作目录、默认 120 秒超时（可配置 1–120 秒）和输出截断（并非 OS 沙箱），`AGENT_ENT_SHELL_ENABLED` 默认为 `true`，允许执行任意命令；命令继承后端服务 OS 账号权限，设为 `false` 可完全关闭。
 9. **对话与 Session**：多会话、上下文隔离、消息历史、SSE、中断/续跑/关闭、附件、执行轨迹；使用持久化随机 `sess_<hex>` 与 `trace_<hex>` 公开 ID，点击新建立即创建，首条消息提交后立即通过 SSE 更新标题；全局 Agent 选择器仅筛选 Session 并决定新建归属，不修改历史会话；独立 Session 列表和详情展示输入/输出/总 Token，支持搜索筛选、统计及确认后删除关联数据；思考过程与工具调用按实际顺序展示，Input/Output 使用上下布局，ToolCall 使用运行内序号。
 10. **运维审计**：操作审计、Token 用量、错误统计、请求日志、执行轨迹与工具调用；`/api/audit/conversations` 提供 Agent 对话审计，关联用户/Assistant 消息、Session/Trace/Message ID、Token、运行事件及完整工具输入输出。
