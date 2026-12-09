@@ -1,6 +1,6 @@
 import { NavLink, Outlet } from 'react-router-dom';
 import { useState } from 'react';
-import { Bot, BookOpen, BrainCircuit, Cpu, FileSearch, FileText, History, LayoutDashboard, LibraryBig, LogOut, MessagesSquare, Search, Share2, ShieldCheck, Sparkles, UserRound } from 'lucide-react';
+import { Bot, BookOpen, BrainCircuit, Cpu, FileSearch, History, LayoutDashboard, LibraryBig, LogOut, MessagesSquare, Search, Share2, ShieldCheck, Sparkles, UserRound } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
 import type { User } from '../types';
@@ -30,7 +30,6 @@ const groups: Array<{ label: string; items: NavItem[] }> = [
     label: '构建',
     items: [
       { to: '/agents', label: '多 Agent 管理', adminOnly: true, icon: Bot },
-      { to: '/roles', label: '角色文件', adminOnly: true, icon: FileText },
       { to: '/models', label: '模型配置', adminOnly: true, icon: Cpu },
       { to: '/skills', label: 'Skill 库', adminOnly: true, icon: LibraryBig },
       { to: '/knowledge-bases', label: '知识库', adminOnly: true, icon: BookOpen },

@@ -9,16 +9,25 @@ def create_bot(client: TestClient, headers, agent_id: int | None = None) -> dict
     response = client.post(
         "/api/feishu-bots",
         headers=headers,
-        json={"name": "测试机器人", "app_id": f"cli_test_{uuid4().hex[:8]}", "app_secret": "secret-test-123456", "verification_token": "token-test", "mode": "webhook", "agent_id": agent_id},
+        json={"name": "测试机器人", "mode": "long_connection", "agent_id": agent_id},
     )
     assert response.status_code == 201
     return response.json()
 
 
-def test_create_bot_masks_secret(client: TestClient, admin_headers):
+def test_scan_binding_flow_masks_secret(client: TestClient, admin_headers):
     bot = create_bot(client, admin_headers)
-    assert bot["app_secret_masked"].endswith("3456")
-    assert "secret-test-123456" not in str(bot)
+    assert bot["app_id"] is None
+    scan = client.post(f"/api/feishu-bots/{bot['id']}/scan", headers=admin_headers).json()
+    assert scan["qr_svg"].startswith("<svg")
+    confirm = client.post(
+        f"/api/feishu-bots/{bot['id']}/scan/confirm",
+        headers=admin_headers,
+        json={"binding_code": scan["binding_code"], "app_id": "cli_scan_test", "app_secret": "secret-test-123456", "verification_token": "token-test"},
+    ).json()
+    assert confirm["app_id"] == "cli_scan_test"
+    assert confirm["app_secret_masked"].endswith("3456")
+    assert confirm["status"] == "online"
 
 
 def test_list_bots(client: TestClient, admin_headers):
@@ -56,5 +65,7 @@ def test_webhook_rejects_invalid_token(client: TestClient, admin_headers):
 
 def test_webhook_url_verification(client: TestClient, admin_headers):
     bot = create_bot(client, admin_headers)
+    scan = client.post(f"/api/feishu-bots/{bot['id']}/scan", headers=admin_headers).json()
+    client.post(f"/api/feishu-bots/{bot['id']}/scan/confirm", headers=admin_headers, json={"binding_code": scan["binding_code"], "app_id": "cli_webhook", "app_secret": "secret-test-123456", "verification_token": "token-test"})
     response = client.post(f"/api/feishu/webhook/{bot['id']}", json={"token": "token-test", "type": "url_verification", "challenge": "challenge-value"})
     assert response.json()["challenge"] == "challenge-value"

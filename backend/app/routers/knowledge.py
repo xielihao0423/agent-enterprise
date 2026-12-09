@@ -16,7 +16,8 @@ from app.schemas import (
     Page,
 )
 from app.security import require_admin
-from app.services import chunk_text, embed_texts, parse_document, search_knowledge
+from app.models import ModelConfig
+from app.services import CAPABILITY_EMBEDDING, chunk_text, embed_texts, parse_document, search_knowledge
 from app.utils import get_object_or_404, page_response, paginate, record_audit
 
 router = APIRouter(prefix="/api/knowledge-bases", tags=["knowledge"])
@@ -45,6 +46,10 @@ def create_knowledge_base(
     db: Session = Depends(get_db),
     user: User = Depends(require_admin),
 ):
+    if payload.embedding_mode == "api" and payload.embedding_model_id is not None:
+        model = db.get(ModelConfig, payload.embedding_model_id)
+        if model is None or not (model.capabilities & CAPABILITY_EMBEDDING):
+            raise APIError("VALIDATION_ERROR", "请选择具备 Embedding 能力的模型", 422)
     kb = KnowledgeBase(**payload.model_dump())
     db.add(kb)
     db.flush()
@@ -61,7 +66,14 @@ def update_knowledge_base(
     user: User = Depends(require_admin),
 ):
     kb = get_object_or_404(db, KnowledgeBase, kb_id)
-    for field, value in payload.model_dump(exclude_unset=True).items():
+    values = payload.model_dump(exclude_unset=True)
+    effective_mode = values.get("embedding_mode", kb.embedding_mode)
+    effective_model_id = values.get("embedding_model_id", kb.embedding_model_id)
+    if effective_mode == "api" and effective_model_id is not None:
+        model = db.get(ModelConfig, effective_model_id)
+        if model is None or not (model.capabilities & CAPABILITY_EMBEDDING):
+            raise APIError("VALIDATION_ERROR", "请选择具备 Embedding 能力的模型", 422)
+    for field, value in values.items():
         setattr(kb, field, value)
     record_audit(db, user.username, "update", "knowledge_base", kb.id, {})
     db.commit()

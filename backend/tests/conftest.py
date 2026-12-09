@@ -103,6 +103,7 @@ def create_model(client: TestClient, headers: dict[str, str], name: str = "æµ‹è¯
             "api_key": "sk-test-12345678",
             "base_url": "https://model.test/v1",
             "embedding_model": "embedding-test",
+            "capabilities": ["llm", "embedding"],
         },
     )
     assert response.status_code == 201

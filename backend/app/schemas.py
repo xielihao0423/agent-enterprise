@@ -92,10 +92,11 @@ class RoleFileVersionResponse(BaseModel):
 class ModelConfigCreate(BaseModel):
     provider: Literal["ARK", "OpenAI"]
     name: str = Field(min_length=1, max_length=200)
-    model_name: str = Field(min_length=1, max_length=200)
+    model_name: str = Field(default="", max_length=200)
     api_key: str = Field(min_length=8)
     base_url: str = ""
-    embedding_model: str = Field(min_length=1, max_length=200)
+    embedding_model: str = Field(default="", max_length=200)
+    capabilities: list[Literal["llm", "embedding"]] = Field(default_factory=lambda: ["llm"])
 
 
 class ModelConfigUpdate(BaseModel):
@@ -104,7 +105,8 @@ class ModelConfigUpdate(BaseModel):
     model_name: str | None = None
     api_key: str | None = Field(default=None, min_length=8)
     base_url: str | None = None
-    embedding_model: str | None = Field(default=None, min_length=1)
+    embedding_model: str | None = None
+    capabilities: list[Literal["llm", "embedding"]] | None = None
 
 
 class ModelConfigResponse(BaseModel):
@@ -117,7 +119,10 @@ class ModelConfigResponse(BaseModel):
     api_key_masked: str
     base_url: str
     embedding_model: str
+    capabilities: list[str]
     status: str
+    llm_status: str
+    embedding_status: str
     created_at: datetime
     updated_at: datetime
 
@@ -325,20 +330,27 @@ class MemoryResponse(BaseModel):
 
 class FeishuBotCreate(BaseModel):
     name: str
+    mode: Literal["webhook", "long_connection"] = "long_connection"
+    agent_id: int | None = None
+
+
+class FeishuBotScanResponse(BaseModel):
+    bot_id: int
+    binding_code: str
+    qr_svg: str
+    expires_at: datetime
+
+
+class FeishuBotScanConfirm(BaseModel):
+    binding_code: str
     app_id: str
     app_secret: str
     verification_token: str = ""
     encrypt_key: str = ""
-    mode: Literal["webhook", "long_connection"] = "webhook"
-    agent_id: int | None = None
 
 
 class FeishuBotUpdate(BaseModel):
     name: str | None = None
-    app_id: str | None = None
-    app_secret: str | None = None
-    verification_token: str | None = None
-    encrypt_key: str | None = None
     mode: Literal["webhook", "long_connection"] | None = None
     agent_id: int | None = None
     status: Literal["online", "offline"] | None = None
@@ -349,8 +361,9 @@ class FeishuBotResponse(BaseModel):
 
     id: int
     name: str
-    app_id: str
+    app_id: str | None
     app_secret_masked: str
+    binding_code: str | None
     mode: str
     agent_id: int | None
     status: str

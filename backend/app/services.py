@@ -60,6 +60,30 @@ def cleanup_legacy_preset_skills(db: Session) -> None:
     db.commit()
 
 
+CAPABILITY_LLM = 1
+CAPABILITY_EMBEDDING = 2
+
+
+def capability_flags(capabilities: list[str]) -> int:
+    flags = 0
+    if "llm" in capabilities:
+        flags |= CAPABILITY_LLM
+    if "embedding" in capabilities:
+        flags |= CAPABILITY_EMBEDDING
+    return flags
+
+
+def capabilities_list(flags: int | None) -> list[str]:
+    # Missing/zero on old rows is treated as an LLM model for compatibility.
+    flags = flags or CAPABILITY_LLM
+    result: list[str] = []
+    if flags & CAPABILITY_LLM:
+        result.append("llm")
+    if flags & CAPABILITY_EMBEDDING:
+        result.append("embedding")
+    return result
+
+
 def serialize_model(model: ModelConfig, encryption_key: str) -> dict[str, Any]:
     from app.security import decrypt_secret, mask_secret
 
@@ -75,7 +99,10 @@ def serialize_model(model: ModelConfig, encryption_key: str) -> dict[str, Any]:
         "api_key_masked": mask_secret(secret),
         "base_url": model.base_url,
         "embedding_model": model.embedding_model,
+        "capabilities": capabilities_list(model.capabilities),
         "status": model.status,
+        "llm_status": model.llm_status or "untested",
+        "embedding_status": model.embedding_status or "untested",
         "created_at": model.created_at.isoformat(),
         "updated_at": model.updated_at.isoformat(),
     }
@@ -140,7 +167,7 @@ def embed_texts(db: Session, knowledge_base: KnowledgeBase, texts: list[str], se
         raise APIError("NOT_FOUND", "Embedding 模型不存在", 404)
     api_key = decrypt_secret(model.api_key_encrypted, settings.encryption_key)
     payload = {
-        "model": model.embedding_model or model.model_name,
+        "model": model.embedding_model,
         "input": texts,
     }
     try:

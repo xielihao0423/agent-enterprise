@@ -23,13 +23,28 @@ def test_update_model_reencrypts_key(client: TestClient, admin_headers):
     assert response.json()["api_key_masked"] != model["api_key_masked"]
 
 
-def test_embedding_model_is_required(client: TestClient, admin_headers):
+def test_model_can_be_llm_only(client: TestClient, admin_headers):
     response = client.post(
         "/api/models",
         headers=admin_headers,
-        json={"provider": "OpenAI", "name": "缺少 Embedding", "model_name": "gpt-test", "api_key": "sk-test-12345678"},
+        json={"provider": "OpenAI", "name": "仅 LLM", "model_name": "gpt-test", "api_key": "sk-test-12345678", "capabilities": ["llm"]},
     )
-    assert response.status_code == 422
+    assert response.status_code == 201
+    assert response.json()["capabilities"] == ["llm"]
+    assert client.post(f"/api/models/{response.json()['id']}/test-embedding", headers=admin_headers).status_code == 422
+
+
+def test_model_can_be_embedding_only(client: TestClient, admin_headers):
+    response = client.post(
+        "/api/models",
+        headers=admin_headers,
+        json={"provider": "OpenAI", "name": "仅 Embedding", "embedding_model": "text-embedding-test", "api_key": "sk-test-12345678", "capabilities": ["embedding"]},
+    )
+    assert response.status_code == 201
+    body = response.json()
+    assert body["capabilities"] == ["embedding"]
+    assert body["model_name"] == ""
+    assert client.post(f"/api/models/{body['id']}/test", headers=admin_headers).status_code == 422
 
 
 def test_delete_unbound_model(client: TestClient, admin_headers):

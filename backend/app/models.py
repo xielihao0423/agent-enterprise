@@ -83,7 +83,11 @@ class ModelConfig(TimestampMixin, Base):
     api_key_encrypted: Mapped[str] = mapped_column(Text)
     base_url: Mapped[str] = mapped_column(String(500), default="")
     embedding_model: Mapped[str] = mapped_column(String(200), default="")
+    # Bit flags keep old rows compatible: bit 1 = LLM, bit 2 = Embedding.
+    capabilities: Mapped[int] = mapped_column(Integer, default=1)
     status: Mapped[str] = mapped_column(String(20), default="untested")
+    embedding_status: Mapped[str] = mapped_column(String(20), default="untested")
+    llm_status: Mapped[str] = mapped_column(String(20), default="untested")
 
 
 class AgentModelBinding(TimestampMixin, Base):
@@ -205,8 +209,12 @@ class FeishuBot(TimestampMixin, Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(200), index=True)
-    app_id: Mapped[str] = mapped_column(String(200), unique=True)
-    app_secret_encrypted: Mapped[str] = mapped_column(Text)
+    # Scan binding fields. `app_id` remains nullable until QR binding completes.
+    app_id: Mapped[str | None] = mapped_column(String(200), unique=True, nullable=True)
+    app_secret_encrypted: Mapped[str] = mapped_column(Text, default="")
+    binding_code: Mapped[str | None] = mapped_column(String(64), unique=True, nullable=True)
+    binding_payload: Mapped[str] = mapped_column(Text, default="")
+    binding_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     verification_token_encrypted: Mapped[str] = mapped_column(Text, default="")
     encrypt_key_encrypted: Mapped[str] = mapped_column(Text, default="")
     mode: Mapped[str] = mapped_column(String(20), default="webhook")

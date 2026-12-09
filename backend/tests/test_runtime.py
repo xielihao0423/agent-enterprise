@@ -53,9 +53,19 @@ def _install_fake_veadk(monkeypatch, output: str = "hello", error: Exception | N
     class Event:
         content = output
 
+    class SessionService:
+        async def get_session(self, **kwargs):
+            calls["get_session"] = kwargs
+            return None
+
+        async def create_session(self, **kwargs):
+            calls["create_session"] = kwargs
+
     class Runner:
         def __init__(self, **kwargs):
             calls["runner"] = kwargs
+            self.session_service = SessionService()
+            self.app_name = kwargs.get("app_name")
 
         async def run_async(self, **kwargs):
             calls["run"] = kwargs
@@ -100,6 +110,9 @@ def test_veadk_runtime_awaits_runner_and_returns_text(monkeypatch):
     assert result.content == "hello"
     assert calls["run"]["session_id"] == "2"
     assert calls["runner"]["app_name"] == "agent_ent"
+    assert calls["runner"]["auto_create_session"] is True
+    assert calls["create_session"]["session_id"] == "2"
+    assert calls["create_session"]["user_id"] == "u"
     assert calls["agent"]["name"] == "agent_1"
     assert calls["agent"]["name"].isidentifier()
 

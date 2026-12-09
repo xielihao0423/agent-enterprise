@@ -147,7 +147,13 @@ class VeadkRuntime:
             )
         try:
             agent = Agent(**agent_kwargs)
-            runner = Runner(agent=agent, app_name=self.settings.veadk_app_name)
+            runner_kwargs: dict[str, Any] = {"agent": agent, "app_name": self.settings.veadk_app_name}
+            try:
+                runner = Runner(**runner_kwargs, auto_create_session=True)
+            except TypeError:
+                # Older ADK builds do not expose auto_create_session. The
+                # compatible fallback creates the session explicitly below.
+                runner = Runner(**runner_kwargs)
         except Exception as exc:
             raise APIError("RUNTIME_ERROR", "veadk Agent/Runner 初始化失败", 500, _safe_runtime_error_detail(request, exc)) from exc
         try:
@@ -160,7 +166,28 @@ class VeadkRuntime:
         run_config = RunConfig(max_llm_calls=100)
         usage: dict[str, int] = {}
 
+        async def ensure_session() -> None:
+            """Create the ADK session before run_async; ADK requires it."""
+            session_service = getattr(runner, "session_service", None)
+            if session_service is None:
+                return
+            session_id = str(request.session_id)
+            app_name = getattr(runner, "app_name", self.settings.veadk_app_name)
+            current = await session_service.get_session(
+                app_name=app_name,
+                user_id=request.user_id,
+                session_id=session_id,
+            )
+            if current is not None:
+                return
+            await session_service.create_session(
+                app_name=app_name,
+                user_id=request.user_id,
+                session_id=session_id,
+            )
+
         async def execute() -> tuple[str, dict[str, int]]:
+            await ensure_session()
             final_output = ""
             async for event in runner.run_async(
                 user_id=request.user_id,

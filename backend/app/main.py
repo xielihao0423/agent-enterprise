@@ -37,9 +37,43 @@ for router in api_routers:
     app.include_router(router)
 
 
+def ensure_sqlite_columns() -> None:
+    """Minimal SQLite startup migration for additive columns.
+
+    PostgreSQL deployments should use their own migration process before the
+    service starts. SQLite is the default deployment mode and needs this to
+    keep existing data when capabilities/status columns are added.
+    """
+    from sqlalchemy import inspect, text
+
+    engine = get_engine()
+    if engine.dialect.name != "sqlite":
+        return
+    inspector = inspect(engine)
+    migrations = {
+        "models": {
+            "capabilities": "ALTER TABLE models ADD COLUMN capabilities INTEGER NOT NULL DEFAULT 1",
+            "llm_status": "ALTER TABLE models ADD COLUMN llm_status VARCHAR(20) NOT NULL DEFAULT 'untested'",
+            "embedding_status": "ALTER TABLE models ADD COLUMN embedding_status VARCHAR(20) NOT NULL DEFAULT 'untested'",
+        },
+        "feishu_bots": {
+            "binding_code": "ALTER TABLE feishu_bots ADD COLUMN binding_code VARCHAR(64) UNIQUE",
+            "binding_payload": "ALTER TABLE feishu_bots ADD COLUMN binding_payload TEXT NOT NULL DEFAULT ''",
+            "binding_expires_at": "ALTER TABLE feishu_bots ADD COLUMN binding_expires_at DATETIME",
+        },
+    }
+    with engine.begin() as connection:
+        for table, columns in migrations.items():
+            existing = {column["name"] for column in inspector.get_columns(table)}
+            for column, statement in columns.items():
+                if column not in existing:
+                    connection.execute(text(statement))
+
+
 @app.on_event("startup")
 def startup() -> None:
     init_db()
+    ensure_sqlite_columns()
     factory = get_session_factory()
     with factory() as db:
         seed_initial_users(db, settings)

@@ -37,7 +37,7 @@ from app.schemas import (
     RoleFileVersionResponse,
 )
 from app.security import current_user, require_admin
-from app.services import ROLE_FILE_TYPES
+from app.services import CAPABILITY_LLM, ROLE_FILE_TYPES
 from app.utils import as_dict, get_object_or_404, page_response, paginate, record_audit
 
 router = APIRouter(prefix="/api/agents", tags=["agents"])
@@ -323,7 +323,9 @@ def bind_model(
     user: User = Depends(require_admin),
 ):
     get_object_or_404(db, Agent, agent_id)
-    get_object_or_404(db, ModelConfig, payload.model_id)
+    model = get_object_or_404(db, ModelConfig, payload.model_id)
+    if not model.capabilities & CAPABILITY_LLM:
+        raise APIError("VALIDATION_ERROR", "该模型配置不具备 LLM 能力，不能绑定 Agent", 422)
     binding = db.scalar(select(AgentModelBinding).where(AgentModelBinding.agent_id == agent_id))
     if binding is None:
         binding = AgentModelBinding(agent_id=agent_id)

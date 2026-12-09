@@ -39,6 +39,8 @@ export interface RoleVersion {
   created_at: string;
 }
 
+export type ModelCapability = 'llm' | 'embedding';
+
 export interface ModelConfig {
   id: number;
   provider: 'ARK' | 'OpenAI';
@@ -47,7 +49,10 @@ export interface ModelConfig {
   api_key_masked: string;
   base_url: string;
   embedding_model: string;
+  capabilities: ModelCapability[];
   status: string;
+  llm_status: string;
+  embedding_status: string;
 }
 
 export interface AgentModelBinding {
@@ -148,8 +153,9 @@ export interface Memory {
 export interface FeishuBot {
   id: number;
   name: string;
-  app_id: string;
+  app_id: string | null;
   app_secret_masked: string;
+  binding_code: string | null;
   mode: string;
   agent_id: number | null;
   status: string;

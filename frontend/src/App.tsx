@@ -7,7 +7,6 @@ import LoginPage from './pages/LoginPage';
 import OverviewPage from './pages/OverviewPage';
 import AgentsPage from './pages/AgentsPage';
 import AgentDetailPage from './pages/AgentDetailPage';
-import RoleFilesPage from './pages/RoleFilesPage';
 import ModelsPage from './pages/ModelsPage';
 import SkillsPage from './pages/SkillsPage';
 import KnowledgePage from './pages/KnowledgePage';
@@ -39,9 +38,7 @@ export default function App() {
         <Route path="/login" element={<Navigate to="/" replace />} />
         <Route path="/agents" element={<AgentsPage />} />
         <Route path="/agents/:id" element={<AgentDetailPage />} />
-        <Route path="/agents/:id/roles" element={<Navigate to="../?tab=roles" replace />} />
         <Route path="/agents/:id/memories" element={<Navigate to="../?tab=memory" replace />} />
-        <Route path="/roles" element={<RoleFilesPage />} />
         <Route path="/models" element={<ModelsPage />} />
         <Route path="/skills" element={<SkillsPage />} />
         <Route path="/knowledge-bases" element={<KnowledgePage />} />
