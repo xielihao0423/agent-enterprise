@@ -1,6 +1,7 @@
 import asyncio
 import multiprocessing
 import threading
+import time
 from multiprocessing.queues import Queue
 from typing import Any
 
@@ -15,6 +16,32 @@ class QueueEventBus:
 
     def publish_threadsafe(self, session_id: int, event: dict[str, Any]) -> None:
         self.queue.put({"session_id": session_id, **event})
+
+
+_DEDUP_TTL_SECONDS = 1800  # must exceed Feishu's observed at-least-once redelivery window
+
+
+def _make_duplicate_filter():
+    """Per-worker TTL set that drops redelivered om_ ids before any work starts."""
+    import threading as _t
+
+    seen: dict[str, float] = {}
+    lock = _t.Lock()
+
+    def is_duplicate(feishu_message_id: str) -> bool:
+        if not feishu_message_id:
+            return False
+        now = time.time()
+        with lock:
+            expired = [key for key, ts in seen.items() if now - ts > _DEDUP_TTL_SECONDS]
+            for key in expired:
+                seen.pop(key, None)
+            if feishu_message_id in seen:
+                return True
+            seen[feishu_message_id] = now
+            return False
+
+    return lock, seen, is_duplicate
 
 
 def _run_feishu_bot(bot_id: int, event_queue: Queue) -> None:
@@ -40,12 +67,18 @@ def _run_feishu_bot(bot_id: int, event_queue: Queue) -> None:
         encrypt_key = decrypt_secret(bot.encrypt_key_encrypted, settings.encryption_key) if bot.encrypt_key_encrypted else ""
         bot_id_value = bot.id
 
+    _seen_lock, _seen_map, is_duplicate = _make_duplicate_filter()  # noqa: F841 (lock/map retained for TTL state)
+
     def on_message(event: Any) -> None:
         message = getattr(event.event, "message", None)
         if message is None:
             return
         chat_id = getattr(message, "chat_id", "")
         if not chat_id:
+            return
+        feishu_message_id = getattr(message, "message_id", "")
+        # Drop at-least-once redelivery before spawning work or blocking ack.
+        if is_duplicate(feishu_message_id):
             return
         text, attachments = _message_content(
             {
@@ -72,6 +105,7 @@ def _run_feishu_bot(bot_id: int, event_queue: Queue) -> None:
                             QueueEventBus(event_queue),
                             VeadkRuntime(settings),
                             settings,
+                            feishu_message_id=feishu_message_id or None,
                         )
                     )
                 except Exception as exc:
@@ -87,9 +121,10 @@ def _run_feishu_bot(bot_id: int, event_queue: Queue) -> None:
                     db.commit()
                     event_queue.put({"session_id": None, "type": "error", "code": "RUNTIME_ERROR", "message": "飞书长连接消息处理失败"})
 
+        # Quick ack: run in a detached thread; never block the lark callback so the
+        # SDK can ack immediately and stop re-delivering the same event.
         worker = threading.Thread(target=process_independent_loop, daemon=True, name=f"feishu-message-{bot_id_value}")
         worker.start()
-        worker.join()
 
     handler = (
         EventDispatcherHandler.builder(encrypt_key, verification_token)

@@ -198,14 +198,25 @@ async def _process_feishu_message(
     bus: EventBus | Any,
     runtime,
     settings: Settings,
+    feishu_message_id: str | None = None,
 ) -> tuple[int, Message, dict[str, Any]]:
-    """Shared Webhook/WebSocket path: persist, generate, then send exactly once."""
+    """Shared Webhook/WebSocket path: dedup, persist, generate, then send exactly once.
+
+    Feishu delivers events at-least-once; ``feishu_message_id`` (om_ ...) is the
+    only reliable identity, so we key the user message on it and skip redelivered
+    events instead of running the model and replying again.
+    """
     session = db.scalar(select(ChatSession).where(ChatSession.source == "feishu", ChatSession.external_id == chat_id))
+    if session is not None and feishu_message_id:
+        existing = db.scalar(select(Message).where(Message.feishu_message_id == feishu_message_id))
+        if existing is not None:
+            # Redelivered event: already persisted, never re-run or re-reply.
+            return session.id, existing, {"deduplicated": True}
     if session is None:
         session = ChatSession(agent_id=bot.agent_id, user_id=None, title=f"飞书会话 {chat_id[-6:]}", source="feishu", external_id=chat_id)
         db.add(session)
         db.commit()
-    user_message = Message(session_id=session.id, role="user", content=text, status="final", message_id=uuid.uuid4().hex, attachments=attachments)
+    user_message = Message(session_id=session.id, role="user", content=text, status="final", message_id=uuid.uuid4().hex, attachments=attachments, feishu_message_id=feishu_message_id or None)
     assistant_message = Message(session_id=session.id, role="assistant", content="", status="draft", message_id=uuid.uuid4().hex, parent_message_id=user_message.message_id)
     trace = ExecutionTrace(agent_id=session.agent_id, session_id=session.id, message_id=assistant_message.message_id, status="running")
     db.add_all([user_message, assistant_message, trace])
@@ -251,5 +262,6 @@ async def feishu_webhook(
         bus,
         runtime,
         settings,
+        feishu_message_id=message.get("message_id"),
     )
     return {"success": True, "session_id": session_id, "message_id": result.message_id, "feishu": send_result}

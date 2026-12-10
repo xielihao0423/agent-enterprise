@@ -267,3 +267,118 @@ def test_new_long_connection_waits_for_event_route(client: TestClient, admin_hea
     assert timers[0].interval == 30
     assert timers[0].daemon is True
     assert starts == []
+
+
+def test_webhook_dedups_redelivered_feishu_message_id(client: TestClient, admin_headers, monkeypatch):
+    import asyncio
+    from types import SimpleNamespace
+
+    from app.config import get_settings
+    from app.database import get_session_factory
+    from app.events import EventBus
+    from app.models import FeishuBot, Message
+    from app.routers.feishu import _process_feishu_message
+    from tests.conftest import StubRuntime, create_model
+
+    agent = create_agent(client, admin_headers)
+    model = create_model(client, admin_headers)
+    client.put(f"/api/agents/{agent['id']}/model-binding", headers=admin_headers, json={"model_id": model["id"]})
+    bot_data = create_bot(client, admin_headers, agent["id"])
+    sent = []
+    monkeypatch.setattr("app.routers.feishu.send_feishu_text", lambda *a, **k: sent.append(a[1]) or {"ok": True})
+
+    async def run_once():
+        with get_session_factory()() as db:
+            bot = db.get(FeishuBot, bot_data["id"])
+            return await _process_feishu_message(db, bot, "oc_dup", "你好", [], EventBus(), StubRuntime("回复"), get_settings(), feishu_message_id="om_same")
+
+    first_session, first_msg, first_send = asyncio.run(run_once())
+    second_session, second_msg, second_send = asyncio.run(run_once())
+
+    assert first_msg.feishu_message_id == "om_same"
+    assert second_send == {"deduplicated": True}
+    assert second_msg.message_id == first_msg.message_id
+    # Only the first invocation actually sent a Feishu reply.
+    assert sent == ["回复"]
+    with get_session_factory()() as db:
+        assert db.query(Message).filter_by(feishu_message_id="om_same").count() == 1
+
+
+def test_ws_inmemory_dedup_drops_redelivered_om_id(client: TestClient, admin_headers, monkeypatch):
+    import queue
+    import threading
+    import time
+    import types
+
+    from app.config import get_settings
+    from app.database import get_session_factory
+    from app.feishu_long_connection import _run_feishu_bot
+    from app.models import FeishuBot
+    from app.security import encrypt_secret
+
+    agent = create_agent(client, admin_headers)
+    bot_data = create_bot(client, admin_headers, agent["id"])
+    with get_session_factory()() as db:
+        bot = db.get(FeishuBot, bot_data["id"])
+        bot.app_id = "cli_dedup_test"
+        bot.app_secret_encrypted = encrypt_secret("secret-dedup-test", get_settings().encryption_key)
+        db.commit()
+
+    processed = []
+
+    async def fake_process(*args, **kwargs):
+        processed.append(kwargs.get("feishu_message_id"))
+        return 1, types.SimpleNamespace(content="ok"), {}
+
+    monkeypatch.setattr("app.routers.feishu._process_feishu_message", fake_process)
+    callbacks = {}
+
+    class Builder:
+        def register_p2_im_message_receive_v1(self, callback):
+            callbacks["on_message"] = callback
+            return self
+
+        def build(self):
+            return object()
+
+    class Dispatcher:
+        @classmethod
+        def builder(cls, *args):
+            return Builder()
+
+    class FakeWsClient:
+        def __init__(self, **kwargs):
+            pass
+
+        def start(self):
+            return None
+
+    base = types.ModuleType("lark_oapi"); base.__path__ = []
+    ev = types.ModuleType("lark_oapi.event"); ev.__path__ = []
+    disp = types.ModuleType("lark_oapi.event.dispatcher_handler"); disp.EventDispatcherHandler = Dispatcher
+    ws = types.ModuleType("lark_oapi.ws"); ws.Client = FakeWsClient
+    monkeypatch.setitem(sys.modules, "lark_oapi", base)
+    monkeypatch.setitem(sys.modules, "lark_oapi.event", ev)
+    monkeypatch.setitem(sys.modules, "lark_oapi.event.dispatcher_handler", disp)
+    monkeypatch.setitem(sys.modules, "lark_oapi.ws", ws)
+
+    event_queue = queue.Queue()
+    _run_feishu_bot(bot_data["id"], event_queue)
+    on_message = callbacks["on_message"]
+
+    def make_event(om_id):
+        message = types.SimpleNamespace(content='{"text":"hi"}', chat_id="oc_dedup", message_type="text", message_id=om_id)
+        return types.SimpleNamespace(event=types.SimpleNamespace(message=message))
+
+    # on_message returns immediately (no join) even though the worker runs detached.
+    started = time.time()
+    on_message(make_event("om_repeat"))
+    on_message(make_event("om_repeat"))  # redelivery, must be dropped in-memory
+    on_message(make_event("om_other"))
+    assert time.time() - started < 1.0
+
+    deadline = time.time() + 5
+    while len(processed) < 2 and time.time() < deadline:
+        time.sleep(0.02)
+
+    assert sorted(processed) == ["om_other", "om_repeat"]

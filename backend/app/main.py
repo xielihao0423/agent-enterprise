@@ -63,6 +63,9 @@ def ensure_sqlite_columns() -> None:
         "execution_traces": {
             "public_id": "ALTER TABLE execution_traces ADD COLUMN public_id VARCHAR(64)",
         },
+        "messages": {
+            "feishu_message_id": "ALTER TABLE messages ADD COLUMN feishu_message_id VARCHAR(128)",
+        },
         "feishu_bots": {
             "binding_code": "ALTER TABLE feishu_bots ADD COLUMN binding_code VARCHAR(64)",
             "binding_payload": "ALTER TABLE feishu_bots ADD COLUMN binding_payload TEXT NOT NULL DEFAULT ''",
@@ -86,6 +89,8 @@ def ensure_sqlite_columns() -> None:
                 )
             connection.execute(text(f"CREATE UNIQUE INDEX IF NOT EXISTS ix_{table}_public_id ON {table} (public_id)"))
         connection.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS ix_feishu_bots_binding_code ON feishu_bots (binding_code)"))
+        # Feishu om_ ids are unique per user message; NULL (web/legacy rows) never conflicts.
+        connection.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS ix_messages_feishu_message_id ON messages (feishu_message_id)"))
 
 
 @app.on_event("startup")

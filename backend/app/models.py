@@ -258,6 +258,8 @@ class Message(TimestampMixin, Base):
     status: Mapped[str] = mapped_column(String(20), default="final", index=True)
     message_id: Mapped[str] = mapped_column(String(64), unique=True)
     parent_message_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # Feishu om_ id on the user message; unique-dedups at-least-once redelivered events.
+    feishu_message_id: Mapped[str | None] = mapped_column(String(128), nullable=True, unique=True)
     attachments: Mapped[list[dict]] = mapped_column(JSON, default=list)
     token_usage: Mapped[dict] = mapped_column(JSON, default=dict)
 
