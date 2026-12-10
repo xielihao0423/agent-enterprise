@@ -247,6 +247,7 @@ def execution_traces(
             trace_key=item.trace_key,
             agent_name=agent.name if agent else f"Agent {item.agent_id}",
             session_key=session.public_id if session and session.public_id else f"sess_{item.session_id:06d}",
+            tool_calls=[TraceToolCall.model_validate(call) for call in item.tool_calls],
         )
         return ExecutionTraceResponse.model_validate(data)
 
