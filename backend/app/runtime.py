@@ -252,7 +252,7 @@ class VeadkRuntime:
                 if text:
                     final_output = text
                     if on_event:
-                        on_event({"type": "message_draft", "message_id": request.message_id, "content": text})
+                        on_event({"type": "message_draft", "message_id": request.message_id, "content": text, "status": "draft", "role": "assistant"})
             return final_output, usage
 
         try:

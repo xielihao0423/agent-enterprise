@@ -399,7 +399,7 @@ export default function ChatPage() {
                         {trace?.error ? <p className="rounded-lg border border-danger/20 bg-dangerBg px-3 py-2 text-xs text-danger">{trace.error}</p> : null}
                         <div className="w-full rounded-2xl rounded-tl-sm border border-lineSoft bg-white px-4 py-3 text-ink shadow-sm">
                           <div className="mb-1.5 flex items-center gap-2 text-[10px] text-muted"><strong>{current.agent_name || 'Agent'}</strong><span>{new Date(message.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>{message.status !== 'final' ? <StatusPill status={message.status} /> : null}</div>
-                          <div className="text-[13px] leading-6 [&_p]:my-1.5 [&_pre]:max-w-full [&_pre]:overflow-auto [&_pre]:rounded-lg [&_pre]:bg-slate-950 [&_pre]:p-3 [&_pre]:text-[11px] [&_pre]:text-slate-100"><ReactMarkdown>{message.content || (message.status === 'draft' ? '正在生成回复…' : '')}</ReactMarkdown></div>
+                          <div className="text-[13px] leading-6 [&_p]:my-1.5 [&_pre]:max-w-full [&_pre]:overflow-auto [&_pre]:rounded-lg [&_pre]:bg-slate-950 [&_pre]:p-3 [&_pre]:text-[11px] [&_pre]:text-slate-100"><ReactMarkdown>{message.content || (message.status === 'draft' ? '正在生成回复…' : '')}</ReactMarkdown>{message.status === 'draft' && message.content ? <span className="ml-0.5 inline-block animate-pulse text-brand">▍</span> : null}</div>
                           {Object.keys(message.token_usage || {}).length ? <p className="mt-2 text-[10px] text-muted">Tokens {Number(message.token_usage.total_tokens ?? 0)}</p> : null}
                         </div>
                       </div>
@@ -428,7 +428,7 @@ export default function ChatPage() {
                 ) : null}
                 {runningMessageId ? (
                   <div className="ml-11 flex items-center gap-3 rounded-xl border border-info/20 bg-infoBg px-4 py-3 text-xs text-info">
-                    <LoaderCircle size={16} className="animate-spin" /><div><strong>veadk Agent + Runner 正在执行</strong></div>
+                    <LoaderCircle size={16} className="animate-spin" /><div><strong>正在思考…</strong><span className="ml-2 text-[10px] opacity-80">回复将实时展示</span></div>
                   </div>
                 ) : null}
                 {!messages.length && !runningMessageId ? (

@@ -105,3 +105,9 @@
 - [x] 15.2 Agent 新增持久化随机 `ag_<hex>` 公开 ID 与 SQLite 回填迁移；多 Agent 管理列表展示随机 ID，名称可点击进入配置页。
 - [x] 15.3 Token 用量与执行轨迹返回并展示 Agent 名称、模型名称和 Session 随机 ID。
 - [x] 15.4 飞书创建改为按钮 + Modal；修复扫码按钮文案与禁用逻辑；前端 TypeScript/Vite 构建通过。
+
+## 16. 对话流式体验与模型弹窗
+
+- [x] 16.1 后端 `message_draft` 事件补充 `status: draft` 与 `role: assistant`，前端实时渲染流式内容和闪烁光标。
+- [x] 16.2 运行提示从技术内部信息改为“正在思考…，回复将实时展示”。
+- [x] 16.3 添加模型改为按钮 + Modal 弹窗，与飞书创建模式一致；前端 TypeScript/Vite 构建通过。
