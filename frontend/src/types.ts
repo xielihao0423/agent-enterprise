@@ -16,6 +16,7 @@ export interface User {
 
 export interface Agent {
   id: number;
+  agent_key: string;
   name: string;
   description: string;
   status: 'active' | 'inactive' | 'deleted';
@@ -213,7 +214,9 @@ export interface Trace {
   id: number;
   trace_key: string;
   agent_id: number;
+  agent_name: string;
   session_id: number;
+  session_key: string;
   message_id: string;
   status: string;
   error: string;
@@ -278,8 +281,11 @@ export interface RequestLog {
 export interface TokenUsage {
   id: number;
   agent_id: number;
+  agent_name: string;
   model_id: number | null;
+  model_name: string;
   session_id: number | null;
+  session_key: string;
   prompt_tokens: number;
   completion_tokens: number;
   total_tokens: number;

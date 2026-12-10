@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { RefreshCw } from 'lucide-react';
 import { api } from '../lib/api';
 import type { Agent, Page } from '../types';
@@ -110,7 +110,7 @@ export default function AgentsPage() {
                     <td className="px-4 py-2.5">
                       <div className="flex items-center gap-2.5">
                         <span className="grid h-[34px] w-[34px] place-items-center rounded-[10px] bg-gradient-to-br from-indigo-500 to-brand text-[13px] font-bold text-white">{agent.name.slice(0, 1)}</span>
-                        <span><strong className="block font-semibold text-ink">{agent.name}</strong><code className="text-[10px] text-muted">agent_{agent.id}</code></span>
+                        <span><Link className="block font-semibold text-ink hover:text-brand" to={`/agents/${agent.id}`}>{agent.name}</Link><code className="text-[10px] text-muted">{agent.agent_key || `agent_${agent.id}`}</code></span>
                       </div>
                     </td>
                     <td className="max-w-[360px] truncate px-4 py-2.5 text-ink600">{agent.description}</td>

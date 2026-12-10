@@ -98,3 +98,10 @@
 - [x] 14.1 lark `on_message` 不再于常驻 event loop 内直接调用 `asyncio.run()`；业务处理迁移到独立线程的新 loop，并在线程内创建 SQLAlchemy Session，修复协程未 await 和 `FEISHU_WS 502 RuntimeError`。
 - [x] 14.2 扫码创建后的首次长连接默认延迟 30 秒启动，避免事件订阅生效前形成陈旧连接；支持 `AGENT_ENT_FEISHU_WS_START_DELAY_SECONDS` 配置及取消延迟任务。
 - [x] 14.3 新增真实 running-loop 回调模拟和延迟启动测试；飞书模块 11 项测试、Python 编译和前端构建通过。
+
+## 15. 实时输出、Agent 标识与审计体验
+
+- [x] 15.1 后端工具完成即通过 SSE 推送 `tool_call` 事件；前端实时渲染思考过程和工具调用 Input/Output，完成后由持久化 Trace 替换。
+- [x] 15.2 Agent 新增持久化随机 `ag_<hex>` 公开 ID 与 SQLite 回填迁移；多 Agent 管理列表展示随机 ID，名称可点击进入配置页。
+- [x] 15.3 Token 用量与执行轨迹返回并展示 Agent 名称、模型名称和 Session 随机 ID。
+- [x] 15.4 飞书创建改为按钮 + Modal；修复扫码按钮文案与禁用逻辑；前端 TypeScript/Vite 构建通过。

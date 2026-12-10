@@ -137,7 +137,7 @@ class VeadkRuntime:
         if request.interrupt_event is not None and request.interrupt_event.is_set():
             raise RuntimeInterrupted()
 
-        platform_tools = PlatformRuntimeTools(request.agent_id, request.session_id, self.settings)
+        platform_tools = PlatformRuntimeTools(request.agent_id, request.session_id, self.settings, on_event, request.message_id)
         runtime_events: list[dict[str, Any]] = []
 
         def collect_events() -> list[dict[str, Any]]:

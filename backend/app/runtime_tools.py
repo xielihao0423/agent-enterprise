@@ -24,10 +24,12 @@ _MAX_SHELL_OUTPUT = 12_000
 class PlatformRuntimeTools:
     """Create request-scoped tools; each invocation uses its own DB session."""
 
-    def __init__(self, agent_id: int, session_id: int, settings: Settings):
+    def __init__(self, agent_id: int, session_id: int, settings: Settings, on_event: Callable[[dict[str, Any]], None] | None = None, message_id: str = ""):
         self.agent_id = agent_id
         self.session_id = session_id
         self.settings = settings
+        self.on_event = on_event
+        self.message_id = message_id
         self.records: list[dict[str, Any]] = []
         self._lock = threading.Lock()
         self._sequence = 0
@@ -57,6 +59,17 @@ class PlatformRuntimeTools:
         with self._lock:
             record["record_index"] = len(self.records)
             self.records.append(record)
+        if self.on_event is not None:
+            self.on_event({
+                "type": "tool_call",
+                "message_id": self.message_id,
+                "tool_name": "search_knowledge",
+                "input": {"query": query},
+                "output": output,
+                "status": "success" if output.get("success") else "error",
+                "duration_ms": duration_ms,
+                "sequence": record["sequence"],
+            })
 
     def instruction(self) -> str:
         shell_state = "available" if self.settings.shell_enabled else "disabled by AGENT_ENT_SHELL_ENABLED"
@@ -93,6 +106,17 @@ class PlatformRuntimeTools:
         with self._lock:
             record["record_index"] = len(self.records)
             self.records.append(record)
+        if self.on_event is not None:
+            self.on_event({
+                "type": "tool_call",
+                "message_id": self.message_id,
+                "tool_name": name,
+                "input": arguments,
+                "output": output,
+                "status": status,
+                "duration_ms": record["duration_ms"],
+                "sequence": sequence,
+            })
         return output
 
     def run_shell(self, command: str, timeout_seconds: int = 120) -> dict[str, Any]:

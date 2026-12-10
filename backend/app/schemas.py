@@ -60,6 +60,7 @@ class AgentResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
+    agent_key: str = ""
     name: str
     description: str
     status: str
@@ -441,7 +442,9 @@ class ExecutionTraceResponse(BaseModel):
     id: int
     trace_key: str = ""
     agent_id: int
+    agent_name: str = ""
     session_id: int
+    session_key: str = ""
     message_id: str
     status: str
     error: str
@@ -479,8 +482,11 @@ class TokenUsageResponse(BaseModel):
 
     id: int
     agent_id: int
+    agent_name: str = ""
     model_id: int | None
+    model_name: str = ""
     session_id: int | None
+    session_key: str = ""
     prompt_tokens: int
     completion_tokens: int
     total_tokens: int

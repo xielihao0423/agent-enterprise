@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ExternalLink, QrCode, RefreshCw, ShieldCheck, Trash2 } from 'lucide-react';
+import { ExternalLink, Plus, QrCode, RefreshCw, ShieldCheck, Trash2 } from 'lucide-react';
 import { api } from '../lib/api';
 import type { Agent, FeishuBot, Page } from '../types';
 import { Empty, ErrorText, Field, Modal, PageHeader, Panel, StatusPill } from '../components/ui';
@@ -14,6 +14,7 @@ export default function FeishuPage() {
   const [agentId, setAgentId] = useState('');
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
+  const [createOpen, setCreateOpen] = useState(false);
   const [scanTarget, setScanTarget] = useState<FeishuBot | null>(null);
   const [scanSvg, setScanSvg] = useState('');
   const [scanUrl, setScanUrl] = useState('');
@@ -40,12 +41,13 @@ export default function FeishuPage() {
     finally { setScanBusy(false); }
   }
 
-  async function create(event: React.FormEvent) {
-    event.preventDefault();
+  async function create() {
     setError(''); setSuccess('');
     try {
       const bot = await api<FeishuBot>('/api/feishu-bots', { method: 'POST', body: JSON.stringify({ name, mode, agent_id: agentId ? Number(agentId) : null }) });
-      setName(''); await load(); await generateScan(bot);
+      setCreateOpen(false); setName('');
+      await load();
+      await generateScan(bot);
     } catch (err) { setError(err instanceof Error ? err.message : '创建机器人失败'); }
   }
 
@@ -77,30 +79,41 @@ export default function FeishuPage() {
 
   return (
     <div className="mx-auto w-full max-w-[1320px] px-8 py-7">
-      <PageHeader eyebrow="构建 / 飞书" title="飞书机器人" description="使用飞书官方 OAuth Device Flow 扫码创建应用，自动预置机器人权限并安全保存凭据。" />
+      <PageHeader eyebrow="构建 / 飞书" title="飞书机器人" description="使用飞书官方 OAuth Device Flow 扫码创建应用，自动预置机器人权限并安全保存凭据。" actions={<>
+        <button className="app-ghost" onClick={() => void load()}><RefreshCw size={14} />刷新</button>
+        <button className="app-primary" onClick={() => { setError(''); setSuccess(''); setCreateOpen(true); }}><Plus size={14} />创建机器人</button>
+      </>} />
       <ErrorText error={error} />
       {success ? <p className="mb-3 rounded border border-success/30 bg-successBg px-3 py-2 text-xs text-success">{success}</p> : null}
-      <div className="grid gap-4 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-        <Panel title="飞书机器人">
-          {bots.length ? <table className="w-full text-left text-sm"><thead><tr><th>名称</th><th>App ID</th><th>模式</th><th>状态</th><th>绑定 Agent</th><th>操作</th></tr></thead><tbody>
-            {bots.map((bot) => <tr key={bot.id} className="border-t border-line">
-              <td className="py-2"><strong>{bot.name}</strong><div className="text-xs text-muted">Secret {bot.app_secret_masked || '未生成'}</div></td>
-              <td className="font-mono">{bot.app_id || '—'}</td><td>{bot.mode === 'long_connection' ? '长连接' : 'Webhook'}</td><td><StatusPill status={bot.status} /></td>
-              <td><select className="app-select" value={bot.agent_id ? String(bot.agent_id) : ''} onChange={(event) => void bind(bot.id, event.target.value).catch((err) => setError(err instanceof Error ? err.message : '绑定失败'))}><option value="">未绑定</option>{agents.map((agent) => <option key={agent.id} value={agent.id}>{agent.name}</option>)}</select></td>
-              <td className="space-y-1"><button className="app-primary !min-h-[26px] !px-2 !text-[11px]" disabled={scanBusy || bot.status === 'online'} onClick={() => void generateScan(bot)}><QrCode size={12} />{bot.app_id ? '已创建' : '扫码创建'}</button><button className="app-danger !min-h-[26px] !px-2 !text-[11px]" onClick={() => void api(`/api/feishu-bots/${bot.id}`, { method: 'DELETE' }).then(() => load())}><Trash2 size={12} />删除</button></td>
-            </tr>)}
-          </tbody></table> : <Empty title="暂无机器人" description="创建后直接使用飞书 App 扫码，官方确认页会展示预置权限。" />}
-        </Panel>
-        <Panel title="创建机器人">
-          <form className="grid gap-3" onSubmit={create}>
+      <Panel title="飞书机器人">
+        {bots.length ? <table className="w-full text-left text-sm"><thead><tr><th>名称</th><th>App ID</th><th>模式</th><th>状态</th><th>绑定 Agent</th><th>操作</th></tr></thead><tbody>
+          {bots.map((bot) => <tr key={bot.id} className="border-t border-line">
+            <td className="py-2"><strong>{bot.name}</strong><div className="text-xs text-muted">Secret {bot.app_secret_masked || '未生成'}</div></td>
+            <td className="font-mono">{bot.app_id || '—'}</td><td>{bot.mode === 'long_connection' ? '长连接' : 'Webhook'}</td><td><StatusPill status={bot.status} /></td>
+            <td><select className="app-select" value={bot.agent_id ? String(bot.agent_id) : ''} onChange={(event) => void bind(bot.id, event.target.value).catch((err) => setError(err instanceof Error ? err.message : '绑定失败'))}><option value="">未绑定</option>{agents.map((agent) => <option key={agent.id} value={agent.id}>{agent.name}</option>)}</select></td>
+            <td className="space-y-1">
+              <button className="app-primary !min-h-[26px] !px-2 !text-[11px]" disabled={scanBusy || bot.status === 'online'} onClick={() => void generateScan(bot)}>
+                <QrCode size={12} />{bot.app_id ? '重新扫码' : '扫码创建'}
+              </button>
+              <button className="app-danger !min-h-[26px] !px-2 !text-[11px]" onClick={() => void api(`/api/feishu-bots/${bot.id}`, { method: 'DELETE' }).then(() => load())}><Trash2 size={12} />删除</button>
+            </td>
+          </tr>)}
+        </tbody></table> : <div className="p-4"><Empty title="暂无机器人" description="点击“创建机器人”按钮开始。" action={<button className="app-primary" onClick={() => setCreateOpen(true)}><Plus size={14} />创建机器人</button>} /></div>}
+      </Panel>
+
+      {createOpen ? (
+        <Modal title="创建飞书机器人" subtitle="创建成功后自动弹出官方扫码页。" onClose={() => setCreateOpen(false)} width="max-w-xl" footer={<>
+          <button className="app-ghost" onClick={() => setCreateOpen(false)}>取消</button>
+          <button className="app-primary" disabled={scanBusy || !name.trim()} onClick={() => void create()}><QrCode size={14} />创建并扫码</button>
+        </>}>
+          <div className="grid gap-3">
             <Field label="名称"><input className="app-input" value={name} onChange={(e) => setName(e.target.value)} required /></Field>
             <Field label="接入模式"><select className="app-select" value={mode} onChange={(e) => setMode(e.target.value)}><option value="long_connection">长连接（推荐）</option><option value="webhook">Webhook</option></select></Field>
             <Field label="默认绑定 Agent"><select className="app-select" value={agentId} onChange={(e) => setAgentId(e.target.value)}>{agents.map((agent) => <option key={agent.id} value={agent.id}>{agent.name}</option>)}</select></Field>
-            <button className="app-primary w-full" disabled={scanBusy}><QrCode size={14} />创建并扫码</button>
             <p className="text-[11px] text-muted">Webhook 回调地址等敏感开发配置不能通过官方 addons 预置，仍需在飞书开发者后台配置。</p>
-          </form>
-        </Panel>
-      </div>
+          </div>
+        </Modal>
+      ) : null}
 
       {scanTarget ? (
         <Modal title={`飞书扫码创建：${scanTarget.name}`} subtitle={`请在有效期内完成授权：${scanExpiresAt}`} onClose={() => setScanTarget(null)} width="max-w-xl" footer={<>

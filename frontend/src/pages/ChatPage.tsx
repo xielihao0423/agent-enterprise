@@ -25,6 +25,10 @@ type StreamEvent = {
   status?: string;
   message?: string;
   attachments?: Array<Record<string, unknown>>;
+  tool_name?: string;
+  input?: Record<string, unknown>;
+  output?: Record<string, unknown>;
+  duration_ms?: number;
 };
 
 function upsertMessage(list: ChatMessage[], message: Partial<ChatMessage> & { message_id: string }): ChatMessage[] {
@@ -70,6 +74,7 @@ export default function ChatPage() {
   const [error, setError] = useState('');
   const [status, setStatus] = useState<SseStatus>('idle');
   const [runningMessageId, setRunningMessageId] = useState<string | null>(null);
+  const [liveEvents, setLiveEvents] = useState<Array<Record<string, unknown>>>([]);
   const [busy, setBusy] = useState('');
   const [searchParams] = useSearchParams();
   const requestedSession = Number(searchParams.get('session_id')) || 0;
@@ -150,7 +155,7 @@ export default function ChatPage() {
             status: event.status ?? 'final',
             attachments: event.attachments,
           }));
-          if (event.type === 'message_final') setRunningMessageId(null);
+          if (event.type === 'message_final') { setRunningMessageId(null); setLiveEvents([]); }
         } else if (event.type === 'session_updated' && event.session_id) {
           setSessions((items) => items.map((item) => item.id === event.session_id ? {
             ...item,
@@ -158,6 +163,16 @@ export default function ChatPage() {
             agent_id: event.agent_id ?? item.agent_id,
             agent_name: event.agent_name ?? item.agent_name,
           } : item));
+        } else if (event.type === 'thought' || event.type === 'tool_call') {
+          setLiveEvents((previous) => [...previous, {
+            type: event.type,
+            content: event.content,
+            tool_name: event.tool_name,
+            input: event.input,
+            output: event.output,
+            status: event.status,
+            duration_ms: event.duration_ms,
+          }]);
         } else if (event.type === 'status') {
           if (event.status === 'connected') setStatus('connected');
           if ((event.status === 'running' || event.status === 'resumed') && event.message_id) setRunningMessageId(event.message_id);
@@ -174,6 +189,7 @@ export default function ChatPage() {
     setError('');
     setMessages([]);
     setTraces([]);
+    setLiveEvents([]);
     void loadMessages(selectedSession).catch((err) => setError(err instanceof Error ? err.message : '消息加载失败'));
     void connectSse(selectedSession).catch((err) => {
       setError(err instanceof Error ? err.message : 'SSE 连接失败');
@@ -218,7 +234,7 @@ export default function ChatPage() {
       setInput(content);
       setError(err instanceof Error ? err.message : '发送失败');
       await Promise.all([loadMessages(selectedSession), loadSessions()]);
-    } finally { setRunningMessageId(null); }
+    } finally { setRunningMessageId(null); setLiveEvents([]); }
   }
 
   async function sessionAction(action: 'interrupt' | 'resume' | 'close') {
@@ -390,9 +406,29 @@ export default function ChatPage() {
                     </article>
                   );
                 })}
+                {liveEvents.length ? (
+                  <div className="grid gap-2">
+                    {liveEvents.map((live, index) => live.type === 'thought' ? (
+                      <div key={`live-thought-${index}`} className="ml-11 rounded-xl border border-violet/15 bg-violetBg/35 px-4 py-3 text-xs text-violet">
+                        <strong className="block">思考过程</strong>
+                        <p className="mt-1 whitespace-pre-wrap break-words text-ink600">{String(live.content ?? '')}</p>
+                      </div>
+                    ) : (
+                      <div key={`live-tool-${index}`} className="ml-11 rounded-xl border border-lineSoft bg-white px-4 py-3 text-xs">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <strong className="font-mono text-ink">{String(live.tool_name ?? 'tool')}</strong>
+                          {live.status ? <StatusPill status={String(live.status)} /> : null}
+                          {live.duration_ms != null ? <span className="text-[10px] text-muted">{Number(live.duration_ms)}ms</span> : null}
+                        </div>
+                        {live.input != null ? <pre className="mt-2 max-h-32 overflow-auto rounded bg-slate-950 p-2 font-mono text-[10px] text-slate-100">{JSON.stringify(live.input, null, 2)}</pre> : null}
+                        {live.output != null ? <pre className="mt-2 max-h-32 overflow-auto rounded bg-slate-950 p-2 font-mono text-[10px] text-slate-100">{JSON.stringify(live.output, null, 2)}</pre> : null}
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
                 {runningMessageId ? (
                   <div className="ml-11 flex items-center gap-3 rounded-xl border border-info/20 bg-infoBg px-4 py-3 text-xs text-info">
-                    <LoaderCircle size={16} className="animate-spin" /><div><strong>veadk Agent + Runner 正在执行</strong><p className="mt-0.5 text-[10px] opacity-80">消息与工具结果将在落库后更新到当前时间线</p></div>
+                    <LoaderCircle size={16} className="animate-spin" /><div><strong>veadk Agent + Runner 正在执行</strong></div>
                   </div>
                 ) : null}
                 {!messages.length && !runningMessageId ? (

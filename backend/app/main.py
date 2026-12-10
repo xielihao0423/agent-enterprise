@@ -63,6 +63,9 @@ def ensure_sqlite_columns() -> None:
         "execution_traces": {
             "public_id": "ALTER TABLE execution_traces ADD COLUMN public_id VARCHAR(64)",
         },
+        "agents": {
+            "public_id": "ALTER TABLE agents ADD COLUMN public_id VARCHAR(64)",
+        },
         "messages": {
             "feishu_message_id": "ALTER TABLE messages ADD COLUMN feishu_message_id VARCHAR(128)",
         },
@@ -80,7 +83,7 @@ def ensure_sqlite_columns() -> None:
                     connection.execute(text(statement))
         import uuid
 
-        for table, prefix in (("sessions", "sess"), ("execution_traces", "trace")):
+        for table, prefix in (("agents", "ag"), ("sessions", "sess"), ("execution_traces", "trace")):
             rows = connection.execute(text(f"SELECT id FROM {table} WHERE public_id IS NULL OR public_id = ''")).all()
             for row in rows:
                 connection.execute(

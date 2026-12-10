@@ -6,7 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.models import Agent, AuditLog, ExecutionTrace, Message, RequestLog, Session as ChatSession, TokenUsage, ToolCall, User
+from app.models import Agent, AuditLog, ExecutionTrace, Message, ModelConfig, RequestLog, Session as ChatSession, TokenUsage, ToolCall, User
 from app.schemas import ConversationAuditEntry, ExecutionTraceResponse, MessageResponse, Page, TokenUsageResponse, TraceToolCall
 from app.security import require_admin
 from app.utils import as_dict, page_response, paginate
@@ -135,7 +135,19 @@ def token_usage(
         query = query.where(TokenUsage.created_at >= parse_time(start_time))
     if end_time:
         query = query.where(TokenUsage.created_at <= parse_time(end_time))
-    return page_response(paginate(query.order_by(TokenUsage.id.desc()), page, page_size), TokenUsageResponse.model_validate)
+    def serialize_usage(item: TokenUsage) -> TokenUsageResponse:
+        data = as_dict(item)
+        agent = db.get(Agent, item.agent_id) if item.agent_id else None
+        model = db.get(ModelConfig, item.model_id) if item.model_id else None
+        session = db.get(ChatSession, item.session_id) if item.session_id else None
+        data.update(
+            agent_name=agent.name if agent else f"Agent {item.agent_id}",
+            model_name=model.name if model else "",
+            session_key=session.public_id if session and session.public_id else f"sess_{item.session_id:06d}",
+        )
+        return TokenUsageResponse.model_validate(data)
+
+    return page_response(paginate(query.order_by(TokenUsage.id.desc()), page, page_size), serialize_usage)
 
 
 @router.get("/errors")
@@ -227,4 +239,15 @@ def execution_traces(
         query = query.where(ExecutionTrace.created_at >= parse_time(start_time))
     if end_time:
         query = query.where(ExecutionTrace.created_at <= parse_time(end_time))
-    return page_response(paginate(query.order_by(ExecutionTrace.id.desc()), page, page_size), ExecutionTraceResponse.model_validate)
+    def serialize_trace(item: ExecutionTrace) -> ExecutionTraceResponse:
+        data = as_dict(item)
+        agent = db.get(Agent, item.agent_id)
+        session = db.get(ChatSession, item.session_id)
+        data.update(
+            trace_key=item.trace_key,
+            agent_name=agent.name if agent else f"Agent {item.agent_id}",
+            session_key=session.public_id if session and session.public_id else f"sess_{item.session_id:06d}",
+        )
+        return ExecutionTraceResponse.model_validate(data)
+
+    return page_response(paginate(query.order_by(ExecutionTrace.id.desc()), page, page_size), serialize_trace)

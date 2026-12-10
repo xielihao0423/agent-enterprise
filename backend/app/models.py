@@ -13,6 +13,10 @@ def new_session_public_id() -> str:
     return f"sess_{uuid.uuid4().hex[:20]}"
 
 
+def new_agent_public_id() -> str:
+    return f"ag_{uuid.uuid4().hex[:20]}"
+
+
 def new_trace_public_id() -> str:
     return f"trace_{uuid.uuid4().hex[:20]}"
 
@@ -43,9 +47,14 @@ class Agent(TimestampMixin, Base):
     __tablename__ = "agents"
 
     id: Mapped[int] = mapped_column(primary_key=True)
+    public_id: Mapped[str] = mapped_column(String(64), unique=True, index=True, default=new_agent_public_id)
     name: Mapped[str] = mapped_column(String(200), index=True)
     description: Mapped[str] = mapped_column(Text, default="")
     status: Mapped[str] = mapped_column(String(20), default="active", index=True)
+
+    @property
+    def agent_key(self) -> str:
+        return self.public_id or f"agent_{self.id:020d}"
 
     role_files: Mapped[list["RoleFile"]] = relationship(back_populates="agent", cascade="all, delete-orphan")
     model_binding: Mapped["AgentModelBinding | None"] = relationship(back_populates="agent", cascade="all, delete-orphan", uselist=False)
