@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Braces, Cpu, Plus, ScanSearch, Trash2 } from 'lucide-react';
+import { Cpu, Plus, RefreshCw, ScanSearch, Trash2 } from 'lucide-react';
 import { api } from '../lib/api';
 import type { ModelCapability, ModelConfig, Page } from '../types';
 import { Empty, ErrorText, Field, Modal, PageHeader, Panel, StatusPill } from '../components/ui';
@@ -85,7 +85,7 @@ export default function ModelsPage() {
   return (
     <div className="mx-auto w-full max-w-[1320px] px-8 py-7">
       <PageHeader eyebrow="构建 / 模型" title="模型配置" description="LLM 与 Embedding 可分别配置，也可共用同一个凭据。" actions={<>
-        <button className="app-ghost" onClick={() => void load()}><Braces size={14} />刷新</button>
+        <button className="app-ghost" onClick={() => void load()}><RefreshCw size={14} />刷新</button>
         <button className="app-primary" onClick={() => { setError(''); setCreateOpen(true); }}><Plus size={14} />添加模型</button>
       </>} />
       <ErrorText error={error} />
@@ -94,7 +94,7 @@ export default function ModelsPage() {
           <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
             {models.map((model) => (
               <article key={model.id} className="rounded-card border border-line p-3">
-                <div className="flex justify-between"><strong className="inline-flex items-center gap-1.5"><Braces size={14} />{model.provider} · {model.name}</strong><StatusPill status={model.status} /></div>
+                <div className="flex justify-between"><strong className="inline-flex items-center gap-1.5"><Cpu size={14} />{model.provider} · {model.name}</strong><StatusPill status={model.status} /></div>
                 <dl className="mt-2 space-y-1 text-xs text-muted">
                   <div>LLM：{model.model_name || '未配置'}</div>
                   <div>Embedding：{model.embedding_model || '未配置'}</div>

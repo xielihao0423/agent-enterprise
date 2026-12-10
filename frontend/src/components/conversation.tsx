@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Brain, Check, ChevronRight, Copy, Wrench } from 'lucide-react';
 import type { ToolCall, Trace } from '../types';
 import { StatusPill } from './ui';
@@ -108,4 +108,25 @@ export function TraceTimeline({ trace, defaultOpen = false }: { trace: Trace; de
     callIndex += 1;
     return <ToolCallDetails key={item.key} call={item.call!} callIndex={callIndex} defaultOpen={defaultOpen} />;
   })}</div>;
+}
+
+
+export function TypewriterText({ content, chunkSize = 3, interval = 25 }: { content: string; chunkSize?: number; interval?: number }) {
+  const [displayLength, setDisplayLength] = useState(0);
+
+  useEffect(() => {
+    if (displayLength >= content.length) return;
+    const timer = setInterval(() => {
+      setDisplayLength((previous) => {
+        if (previous >= content.length) {
+          clearInterval(timer);
+          return previous;
+        }
+        return Math.min(previous + chunkSize, content.length);
+      });
+    }, interval);
+    return () => clearInterval(timer);
+  }, [content, chunkSize, interval]);
+
+  return <>{content.slice(0, displayLength)}</>;
 }
