@@ -168,7 +168,7 @@ class FeishuLongConnectionManager:
         worker = self._workers.pop(bot_id, None)
         if worker is None:
             return
-        process, _queue, thread = worker
+        process, queue, thread = worker
         queue.put(None)
         process.terminate()
         process.join(timeout=5)
