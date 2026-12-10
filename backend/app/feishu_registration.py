@@ -7,7 +7,7 @@ from typing import Any, Callable
 
 from app.config import Settings
 from app.database import get_session_factory
-from app.models import FeishuBot
+from app.models import FeishuBot, RequestLog
 from app.utils import record_audit
 
 # Minimal robot base plus only the capabilities used by agent-ent.
@@ -33,6 +33,7 @@ class RegistrationState:
     expire_in: int = 0
     expires_at: datetime | None = None
     error: str = ""
+    start_timer: threading.Timer | None = None
 
 
 class FeishuRegistrationManager:
@@ -45,6 +46,8 @@ class FeishuRegistrationManager:
             state = self._states.pop(bot_id, None)
         if state:
             state.cancel.set()
+            if state.start_timer is not None:
+                state.start_timer.cancel()
             state.ready.set()
 
     def cancel_all(self) -> None:
@@ -112,7 +115,31 @@ class FeishuRegistrationManager:
                     record_audit(db, actor, "scan_create", "feishu_bot", bot.id, {"app_id": bot.app_id, "addons": BOT_ADDONS})
                     db.commit()
                     if bot.mode == "long_connection":
-                        on_bound(bot.id)
+                        def start_connection() -> None:
+                            if state.cancel.is_set():
+                                return
+                            try:
+                                on_bound(bot.id)
+                            except Exception as exc:
+                                with get_session_factory()() as error_db:
+                                    error_db.add(
+                                        RequestLog(
+                                            method="FEISHU_WS",
+                                            path=f"/api/feishu/long-connection/{bot.id}",
+                                            status_code=502,
+                                            request_summary="feishu long connection start after registration",
+                                            error_code=type(exc).__name__,
+                                        )
+                                    )
+                                    error_db.commit()
+
+                        delay = max(0, settings.feishu_ws_start_delay_seconds)
+                        if delay:
+                            state.start_timer = threading.Timer(delay, start_connection)
+                            state.start_timer.daemon = True
+                            state.start_timer.start()
+                        else:
+                            start_connection()
             except Exception as exc:
                 state.error = f"{type(exc).__name__}: {getattr(exc, 'description', '')}".rstrip(": ")
                 with get_session_factory()() as db:

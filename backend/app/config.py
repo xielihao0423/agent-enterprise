@@ -33,6 +33,7 @@ class Settings(BaseSettings):
     skillhub_base_url: str = ""
     veadk_app_name: str = "agent_ent"
     request_timeout_seconds: float = 20.0
+    feishu_ws_start_delay_seconds: float = 30.0
 
 
 @lru_cache

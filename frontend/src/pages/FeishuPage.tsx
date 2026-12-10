@@ -59,7 +59,7 @@ export default function FeishuPage() {
         setBots(data.items);
         const latest = data.items.find((item) => item.id === scanTarget.id);
         if (latest?.status === 'online') {
-          setSuccess(`飞书应用 ${latest.app_id} 已创建并完成绑定`);
+          setSuccess(`飞书应用 ${latest.app_id} 已创建并完成绑定${latest.mode === 'long_connection' ? '，长连接将在事件路由生效后启动' : ''}`);
           setScanTarget(null);
         } else if (latest?.status === 'scan_failed') {
           setError('飞书扫码创建失败或授权已过期，请重新生成二维码');

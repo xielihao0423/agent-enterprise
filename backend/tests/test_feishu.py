@@ -154,3 +154,116 @@ def test_shared_message_helper_sends_exactly_once(client: TestClient, admin_head
     assert send_result == {"ok": True}
     assert sent == ["只回复一次"]
     assert message_count == 2
+
+
+def test_worker_runs_async_helper_outside_lark_event_loop(client: TestClient, admin_headers, monkeypatch):
+    import asyncio
+    import queue
+    import threading
+    import types
+
+    from app.config import get_settings
+    from app.database import get_session_factory
+    from app.feishu_long_connection import _run_feishu_bot
+    from app.models import FeishuBot
+    from app.security import encrypt_secret
+
+    agent = create_agent(client, admin_headers)
+    bot_data = create_bot(client, admin_headers, agent["id"])
+    with get_session_factory()() as db:
+        bot = db.get(FeishuBot, bot_data["id"])
+        bot.app_id = "cli_loop_test"
+        bot.app_secret_encrypted = encrypt_secret("secret-loop-test", get_settings().encryption_key)
+        db.commit()
+
+    calls = {}
+
+    async def fake_process(*args):
+        calls["thread_id"] = threading.get_ident()
+        calls["loop"] = asyncio.get_running_loop()
+        calls["loop_running"] = calls["loop"].is_running()
+        return 1, types.SimpleNamespace(content="ok"), {}
+
+    monkeypatch.setattr("app.routers.feishu._process_feishu_message", fake_process)
+    callbacks = {}
+
+    class Builder:
+        def register_p2_im_message_receive_v1(self, callback):
+            callbacks["on_message"] = callback
+            return self
+
+        def build(self):
+            return object()
+
+    class Dispatcher:
+        @classmethod
+        def builder(cls, *args):
+            return Builder()
+
+    class FakeWsClient:
+        def __init__(self, **kwargs):
+            pass
+
+        def start(self):
+            message = types.SimpleNamespace(content='{"text":"hello"}', chat_id="oc_loop", message_type="text")
+            event = types.SimpleNamespace(event=types.SimpleNamespace(message=message))
+
+            async def invoke_callback_inside_lark_loop():
+                calls["lark_loop"] = asyncio.get_running_loop()
+                await asyncio.sleep(0)
+                callbacks["on_message"](event)
+
+            asyncio.run(invoke_callback_inside_lark_loop())
+
+    base = types.ModuleType("lark_oapi")
+    base.__path__ = []
+    event_package = types.ModuleType("lark_oapi.event")
+    event_package.__path__ = []
+    dispatcher_module = types.ModuleType("lark_oapi.event.dispatcher_handler")
+    dispatcher_module.EventDispatcherHandler = Dispatcher
+    ws_module = types.ModuleType("lark_oapi.ws")
+    ws_module.Client = FakeWsClient
+    monkeypatch.setitem(sys.modules, "lark_oapi", base)
+    monkeypatch.setitem(sys.modules, "lark_oapi.event", event_package)
+    monkeypatch.setitem(sys.modules, "lark_oapi.event.dispatcher_handler", dispatcher_module)
+    monkeypatch.setitem(sys.modules, "lark_oapi.ws", ws_module)
+
+    event_queue = queue.Queue()
+    _run_feishu_bot(bot_data["id"], event_queue)
+    assert calls["thread_id"] != threading.get_ident()
+    assert calls["loop_running"] is True
+    assert calls["loop"] is not calls["lark_loop"]
+    assert event_queue.empty()
+
+
+def test_new_long_connection_waits_for_event_route(client: TestClient, admin_headers, monkeypatch):
+    from app.config import get_settings
+
+    bot = create_bot(client, admin_headers)
+    fake_official_registration(client, monkeypatch, {})
+    monkeypatch.setattr(get_settings(), "feishu_ws_start_delay_seconds", 30)
+    starts = []
+    monkeypatch.setattr(client.app.state.feishu_long_connections, "start_bot", lambda bot_id: starts.append(bot_id))
+    timers = []
+
+    class FakeTimer:
+        def __init__(self, interval, function):
+            self.interval = interval
+            self.function = function
+            self.daemon = False
+            self.cancelled = False
+
+        def start(self):
+            timers.append(self)
+
+        def cancel(self):
+            self.cancelled = True
+
+    monkeypatch.setattr("app.feishu_registration.threading.Timer", FakeTimer)
+    response = client.post(f"/api/feishu-bots/{bot['id']}/scan", headers=admin_headers)
+    assert response.status_code == 200
+    wait_for_bot_status(client, admin_headers, bot["id"], "online")
+    assert len(timers) == 1
+    assert timers[0].interval == 30
+    assert timers[0].daemon is True
+    assert starts == []

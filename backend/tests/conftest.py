@@ -14,6 +14,7 @@ os.environ.update(
         "AGENT_ENT_BOOTSTRAP_USER_PASSWORD": "user-test-password-123",
         "AGENT_ENT_SKILL_SCAN_ROOTS": '["/tmp/agent-ent-test-skills/one", "/tmp/agent-ent-test-skills/two", "/tmp/agent-ent-test-skills/missing"]',
         "AGENT_ENT_UPLOAD_DIR": "/tmp/agent-ent-test-uploads",
+        "AGENT_ENT_FEISHU_WS_START_DELAY_SECONDS": "0",
     }
 )
 

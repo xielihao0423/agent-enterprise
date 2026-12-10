@@ -92,3 +92,9 @@
 - [x] 13.1 恢复 `_process_feishu_message` 共享 helper，Webhook 与长连接 worker 复用同一 Session 映射、消息落库、veadk 推理和发送逻辑。
 - [x] 13.2 删除 worker 在 helper 返回后的第二次 `send_feishu_text`，确保每条事件只回复一次。
 - [x] 13.3 新增 worker 导入契约及共享 helper 单次发送测试；飞书模块 9 项测试和 Python 编译通过。
+
+## 14. 飞书连接生命周期与事件循环修复
+
+- [x] 14.1 lark `on_message` 不再于常驻 event loop 内直接调用 `asyncio.run()`；业务处理迁移到独立线程的新 loop，并在线程内创建 SQLAlchemy Session，修复协程未 await 和 `FEISHU_WS 502 RuntimeError`。
+- [x] 14.2 扫码创建后的首次长连接默认延迟 30 秒启动，避免事件订阅生效前形成陈旧连接；支持 `AGENT_ENT_FEISHU_WS_START_DELAY_SECONDS` 配置及取消延迟任务。
+- [x] 14.3 新增真实 running-loop 回调模拟和延迟启动测试；飞书模块 11 项测试、Python 编译和前端构建通过。

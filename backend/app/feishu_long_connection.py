@@ -41,47 +41,55 @@ def _run_feishu_bot(bot_id: int, event_queue: Queue) -> None:
         bot_id_value = bot.id
 
     def on_message(event: Any) -> None:
-        with factory() as db:
-            current_bot = db.get(FeishuBot, bot_id_value)
-            if current_bot is None or current_bot.agent_id is None:
-                return
-            message = getattr(event.event, "message", None)
-            if message is None:
-                return
-            chat_id = getattr(message, "chat_id", "")
-            if not chat_id:
-                return
-            text, attachments = _message_content(
-                {
-                    "content": getattr(message, "content", "{}"),
-                    "message_type": getattr(message, "message_type", "text"),
-                }
-            )
-            try:
-                asyncio.run(
-                    _process_feishu_message(
-                        db,
-                        current_bot,
-                        chat_id,
-                        text,
-                        attachments,
-                        QueueEventBus(event_queue),
-                        VeadkRuntime(settings),
-                        settings,
+        message = getattr(event.event, "message", None)
+        if message is None:
+            return
+        chat_id = getattr(message, "chat_id", "")
+        if not chat_id:
+            return
+        text, attachments = _message_content(
+            {
+                "content": getattr(message, "content", "{}"),
+                "message_type": getattr(message, "message_type", "text"),
+            }
+        )
+
+        def process_independent_loop() -> None:
+            # lark invokes this callback inside its own running event loop.
+            # asyncio.run() must execute on a fresh thread with its own loop and DB session.
+            with factory() as db:
+                try:
+                    current_bot = db.get(FeishuBot, bot_id_value)
+                    if current_bot is None or current_bot.agent_id is None:
+                        return
+                    asyncio.run(
+                        _process_feishu_message(
+                            db,
+                            current_bot,
+                            chat_id,
+                            text,
+                            attachments,
+                            QueueEventBus(event_queue),
+                            VeadkRuntime(settings),
+                            settings,
+                        )
                     )
-                )
-            except Exception as exc:
-                db.add(
-                    RequestLog(
-                        method="FEISHU_WS",
-                        path=f"/api/feishu/long-connection/{bot_id_value}",
-                        status_code=502,
-                        request_summary="feishu long connection event",
-                        error_code=type(exc).__name__,
+                except Exception as exc:
+                    db.add(
+                        RequestLog(
+                            method="FEISHU_WS",
+                            path=f"/api/feishu/long-connection/{bot_id_value}",
+                            status_code=502,
+                            request_summary="feishu long connection event",
+                            error_code=type(exc).__name__,
+                        )
                     )
-                )
-                db.commit()
-                event_queue.put({"session_id": None, "type": "error", "code": "RUNTIME_ERROR", "message": "飞书长连接消息处理失败"})
+                    db.commit()
+                    event_queue.put({"session_id": None, "type": "error", "code": "RUNTIME_ERROR", "message": "飞书长连接消息处理失败"})
+
+        worker = threading.Thread(target=process_independent_loop, daemon=True, name=f"feishu-message-{bot_id_value}")
+        worker.start()
+        worker.join()
 
     handler = (
         EventDispatcherHandler.builder(encrypt_key, verification_token)
