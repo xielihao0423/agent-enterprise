@@ -383,9 +383,9 @@ export default function ChatPage() {
                   if (isUser) return (
                     <article key={message.message_id} className="flex flex-row-reverse gap-3">
                       <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-slate-700 text-white"><UserRound size={15} /></span>
-                      <div className="max-w-[82%] rounded-2xl rounded-tr-sm border border-brand bg-brand px-4 py-3 text-white shadow-sm">
+                      <div className="w-fit max-w-[82%] rounded-2xl rounded-tr-sm border border-brand bg-brand px-4 py-3 text-white shadow-sm">
                         <div className="mb-1.5 flex items-center gap-2 text-[10px] text-indigo-100"><strong>我</strong><span>{new Date(message.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>{message.status !== 'final' ? <StatusPill status={message.status} /> : null}</div>
-                        <div className="text-[13px] leading-6 [&_p]:my-1.5"><ReactMarkdown>{message.content}</ReactMarkdown></div>
+                        <div className="text-[13px] leading-6 break-words [&_p]:my-1.5 [&_p]:break-words [&_a]:break-all"><ReactMarkdown>{message.content}</ReactMarkdown></div>
                         {message.attachments.length ? <div className="mt-2 flex flex-wrap gap-1.5">{message.attachments.map((attachment, index) => <span key={index} className="inline-flex items-center gap-1 rounded bg-white/15 px-2 py-1 text-[10px]"><Paperclip size={11} />{String(attachment.filename ?? attachment.name ?? `附件 ${index + 1}`)}</span>)}</div> : null}
                       </div>
                     </article>
@@ -397,9 +397,9 @@ export default function ChatPage() {
                         {trace ? <div className="flex flex-wrap items-center gap-2 text-[10px] text-muted"><span className="inline-flex items-center gap-1 font-mono"><Hash size={11} />{trace.trace_key || `trace_${trace.id}`}</span><StatusPill status={trace.status} /><span>{trace.duration_ms}ms</span><span>{trace.tool_calls.length} 个工具调用</span></div> : null}
                         {trace ? <TraceTimeline trace={trace} /> : null}
                         {trace?.error ? <p className="rounded-lg border border-danger/20 bg-dangerBg px-3 py-2 text-xs text-danger">{trace.error}</p> : null}
-                        <div className="w-full rounded-2xl rounded-tl-sm border border-lineSoft bg-white px-4 py-3 text-ink shadow-sm">
+                        <div className="w-fit max-w-full rounded-2xl rounded-tl-sm border border-lineSoft bg-white px-4 py-3 text-ink shadow-sm">
                           <div className="mb-1.5 flex items-center gap-2 text-[10px] text-muted"><strong>{current.agent_name || 'Agent'}</strong><span>{new Date(message.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>{message.status !== 'final' ? <StatusPill status={message.status} /> : null}</div>
-                          <div className="text-[13px] leading-6 [&_p]:my-1.5 [&_pre]:max-w-full [&_pre]:overflow-auto [&_pre]:rounded-lg [&_pre]:bg-slate-950 [&_pre]:p-3 [&_pre]:text-[11px] [&_pre]:text-slate-100">{message.status === 'draft' && message.content ? <><TypewriterText content={message.content} /><span className="ml-0.5 inline-block animate-pulse text-brand">▍</span></> : <ReactMarkdown>{message.content || (message.status === 'draft' ? '正在生成回复…' : '')}</ReactMarkdown>}</div>
+                          <div className="text-[13px] leading-6 break-words [&_p]:my-1.5 [&_p]:break-words [&_a]:break-all [&_pre]:max-w-full [&_pre]:overflow-auto [&_pre]:rounded-lg [&_pre]:bg-slate-950 [&_pre]:p-3 [&_pre]:text-[11px] [&_pre]:text-slate-100">{message.status === 'draft' && message.content ? <><TypewriterText content={message.content} /><span className="ml-0.5 inline-block animate-pulse text-brand">▍</span></> : <ReactMarkdown>{message.content || (message.status === 'draft' ? '正在生成回复…' : '')}</ReactMarkdown>}</div>
                           {Object.keys(message.token_usage || {}).length ? <p className="mt-2 text-[10px] text-muted">Tokens {Number(message.token_usage.total_tokens ?? 0)}</p> : null}
                         </div>
                       </div>

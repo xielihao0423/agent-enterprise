@@ -128,5 +128,5 @@ export function TypewriterText({ content, chunkSize = 3, interval = 25 }: { cont
     return () => clearInterval(timer);
   }, [content, chunkSize, interval]);
 
-  return <>{content.slice(0, displayLength)}</>;
+  return <span className="whitespace-pre-wrap break-words">{content.slice(0, displayLength)}</span>;
 }
