@@ -8,7 +8,7 @@ import {
 import ReactMarkdown from 'react-markdown';
 import { api, getToken } from '../lib/api';
 import type { Agent, ChatMessage, ChatSession, Page, Trace } from '../types';
-import { CopySessionKey, TraceTimeline, TypewriterText } from '../components/conversation';
+import { CopySessionKey, TraceTimeline } from '../components/conversation';
 import { Empty, ErrorText, StatusPill } from '../components/ui';
 
 type SseStatus = 'idle' | 'connecting' | 'connected' | 'reconnecting' | 'offline' | 'closed';
@@ -29,6 +29,7 @@ type StreamEvent = {
   input?: Record<string, unknown>;
   output?: Record<string, unknown>;
   duration_ms?: number;
+  delta?: string;
 };
 
 function upsertMessage(list: ChatMessage[], message: Partial<ChatMessage> & { message_id: string }): ChatMessage[] {
@@ -146,13 +147,36 @@ export default function ChatPage() {
         const dataLine = part.split('\n').find((line) => line.startsWith('data: '));
         if (!dataLine) continue;
         const event = JSON.parse(dataLine.slice(6)) as StreamEvent;
-        if ((event.type === 'message' || event.type === 'message_draft' || event.type === 'message_final') && event.message_id) {
+        if (event.type === 'stream_start' && event.message_id) {
+          setRunningMessageId(event.message_id);
+          setMessages((list) => upsertMessage(list, {
+            message_id: event.message_id!,
+            session_id: sessionId,
+            role: 'assistant',
+            content: '',
+            status: 'draft',
+          }));
+        } else if (event.type === 'delta' && event.message_id) {
+          setMessages((list) => {
+            const index = list.findIndex((item) => item.message_id === event.message_id);
+            if (index === -1) return upsertMessage(list, {
+              message_id: event.message_id!,
+              session_id: sessionId,
+              role: 'assistant',
+              content: event.content ?? '',
+              status: 'draft',
+            });
+            const copy = [...list];
+            copy[index] = { ...copy[index], content: copy[index].content + (event.content ?? ''), status: 'draft' };
+            return copy;
+          });
+        } else if ((event.type === 'message' || event.type === 'message_draft' || event.type === 'message_final') && event.message_id) {
           setMessages((list) => upsertMessage(list, {
             message_id: event.message_id!,
             session_id: sessionId,
             role: event.role ?? 'assistant',
             content: event.content ?? '',
-            status: event.status ?? 'final',
+            status: event.status ?? (event.type === 'message_final' ? 'final' : 'draft'),
             attachments: event.attachments,
           }));
           if (event.type === 'message_final') { setRunningMessageId(null); setLiveEvents([]); }
@@ -399,7 +423,9 @@ export default function ChatPage() {
                         {trace?.error ? <p className="rounded-lg border border-danger/20 bg-dangerBg px-3 py-2 text-xs text-danger">{trace.error}</p> : null}
                         <div className="w-fit max-w-full rounded-2xl rounded-tl-sm border border-lineSoft bg-white px-4 py-3 text-ink shadow-sm">
                           <div className="mb-1.5 flex items-center gap-2 text-[10px] text-muted"><strong>{current.agent_name || 'Agent'}</strong><span>{new Date(message.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>{message.status !== 'final' ? <StatusPill status={message.status} /> : null}</div>
-                          <div className="text-[13px] leading-6 break-words [&_p]:my-1.5 [&_p]:break-words [&_a]:break-all [&_pre]:max-w-full [&_pre]:overflow-auto [&_pre]:rounded-lg [&_pre]:bg-slate-950 [&_pre]:p-3 [&_pre]:text-[11px] [&_pre]:text-slate-100">{message.status === 'draft' && message.content ? <><TypewriterText content={message.content} /><span className="ml-0.5 inline-block animate-pulse text-brand">▍</span></> : <ReactMarkdown>{message.content || (message.status === 'draft' ? '正在生成回复…' : '')}</ReactMarkdown>}</div>
+                          <div className="text-[13px] leading-6 break-words [&_p]:my-1.5 [&_p]:break-words [&_a]:break-all [&_pre]:max-w-full [&_pre]:overflow-auto [&_pre]:rounded-lg [&_pre]:bg-slate-950 [&_pre]:p-3 [&_pre]:text-[11px] [&_pre]:text-slate-100">{message.status === 'draft' && message.content
+  ? <><ReactMarkdown>{message.content}</ReactMarkdown><span className="ml-0.5 inline-block animate-pulse text-brand">▍</span></>
+  : <ReactMarkdown>{message.content || (message.status === 'draft' ? '正在生成回复…' : '')}</ReactMarkdown>}</div>
                           {Object.keys(message.token_usage || {}).length ? <p className="mt-2 text-[10px] text-muted">Tokens {Number(message.token_usage.total_tokens ?? 0)}</p> : null}
                         </div>
                       </div>

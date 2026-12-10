@@ -224,6 +224,8 @@ class VeadkRuntime:
         async def execute() -> tuple[str, dict[str, int]]:
             await ensure_session()
             final_output = ""
+            previous_output = ""
+            stream_started = False
             async for event in runner.run_async(
                 user_id=request.user_id,
                 session_id=str(request.session_id),
@@ -250,9 +252,20 @@ class VeadkRuntime:
                     usage.update(event_usage)
                 text = _event_text(event)
                 if text:
+                    if not stream_started and on_event:
+                        on_event({"type": "stream_start", "message_id": request.message_id, "role": "assistant"})
+                        stream_started = True
+                    # Compute incremental delta from cumulative text
+                    if text.startswith(previous_output) and len(text) > len(previous_output):
+                        delta = text[len(previous_output):]
+                    elif text != previous_output:
+                        delta = text
+                    else:
+                        delta = ""
+                    previous_output = text
                     final_output = text
-                    if on_event:
-                        on_event({"type": "message_draft", "message_id": request.message_id, "content": text, "status": "draft", "role": "assistant"})
+                    if on_event and delta:
+                        on_event({"type": "delta", "message_id": request.message_id, "content": delta, "status": "draft", "role": "assistant"})
             return final_output, usage
 
         try:
