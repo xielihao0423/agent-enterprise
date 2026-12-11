@@ -415,7 +415,7 @@ export default function ChatPage() {
                     <article key={message.message_id} className="flex flex-row-reverse gap-3">
                       <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-slate-700 text-white"><UserRound size={15} /></span>
                       <div className="w-fit max-w-[75%] overflow-hidden rounded-2xl rounded-tr-sm border border-brand bg-brand px-4 py-3 text-white shadow-sm">
-                        <div className="mb-1.5 flex items-center gap-2 text-[10px] text-indigo-100"><strong>我</strong><span>{new Date(message.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>{message.status !== 'final' ? <StatusPill status={message.status} /> : null}</div>
+                        <div className="mb-1.5 flex items-center gap-2 text-[10px] text-indigo-100"><strong>我</strong><span>{new Date(message.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>{['error', 'interrupted'].includes(message.status) ? <StatusPill status={message.status} /> : null}</div>
                         <div className="whitespace-pre-wrap text-[13px] leading-6 break-words [overflow-wrap:anywhere] [&_p]:my-1.5 [&_p]:break-words [&_a]:break-all"><ReactMarkdown>{message.content}</ReactMarkdown></div>
                         {message.attachments.length ? <div className="mt-2 flex flex-wrap gap-1.5">{message.attachments.map((attachment, index) => <span key={index} className="inline-flex items-center gap-1 rounded bg-white/15 px-2 py-1 text-[10px]"><Paperclip size={11} />{String(attachment.filename ?? attachment.name ?? `附件 ${index + 1}`)}</span>)}</div> : null}
                       </div>
@@ -429,10 +429,8 @@ export default function ChatPage() {
                         {trace ? <TraceTimeline trace={trace} /> : null}
                         {trace?.error ? <p className="rounded-lg border border-danger/20 bg-dangerBg px-3 py-2 text-xs text-danger">{trace.error}</p> : null}
                         <div className="w-fit max-w-[85%] overflow-hidden rounded-2xl rounded-tl-sm border border-lineSoft bg-white px-4 py-3 text-ink shadow-sm">
-                          <div className="mb-1.5 flex items-center gap-2 text-[10px] text-muted"><strong>{current.agent_name || 'Agent'}</strong><span>{new Date(message.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>{message.status !== 'final' ? <StatusPill status={message.status} /> : null}</div>
-                          <div className="whitespace-pre-wrap text-[13px] leading-6 break-words [overflow-wrap:anywhere] [&_p]:my-1.5 [&_p]:break-words [&_a]:break-all [&_pre]:max-w-full [&_pre]:overflow-auto [&_pre]:rounded-lg [&_pre]:bg-slate-950 [&_pre]:p-3 [&_pre]:text-[11px] [&_pre]:text-slate-100">{message.status === 'draft' && message.content
-  ? <><ReactMarkdown>{message.content}</ReactMarkdown><span className="ml-0.5 inline-block animate-pulse text-brand">▍</span></>
-  : <ReactMarkdown>{message.content || (message.status === 'draft' ? '正在生成回复…' : '')}</ReactMarkdown>}</div>
+                          <div className="mb-1.5 flex items-center gap-2 text-[10px] text-muted"><strong>{current.agent_name || 'Agent'}</strong><span>{new Date(message.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>{['error', 'interrupted'].includes(message.status) ? <StatusPill status={message.status} /> : null}</div>
+                          <div className="whitespace-pre-wrap text-[13px] leading-6 break-words [overflow-wrap:anywhere] [&_p]:my-1.5 [&_p]:break-words [&_a]:break-all [&_pre]:max-w-full [&_pre]:overflow-auto [&_pre]:rounded-lg [&_pre]:bg-slate-950 [&_pre]:p-3 [&_pre]:text-[11px] [&_pre]:text-slate-100"><ReactMarkdown>{message.content || (message.status === 'draft' ? '正在生成回复…' : '')}</ReactMarkdown>{message.status === 'draft' && message.content ? <span className="ml-0.5 inline-block animate-pulse text-brand">▍</span> : null}</div>
                           {Object.keys(message.token_usage || {}).length ? <p className="mt-2 text-[10px] text-muted">Tokens {Number(message.token_usage.total_tokens ?? 0)}</p> : null}
                         </div>
                       </div>
