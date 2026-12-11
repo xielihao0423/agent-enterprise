@@ -226,8 +226,26 @@ class VeadkRuntime:
             await ensure_session()
             final_output = ""
             all_text = ""
-            thought_text = ""
             stream_started = False
+            current_thought = ""
+            thought_seq = None
+            thought_at = None
+            last_tool_count = 0
+
+            def close_thought_segment() -> None:
+                nonlocal current_thought, thought_seq, thought_at
+                if current_thought and thought_seq is not None:
+                    runtime_events.append({
+                        "type": "thought",
+                        "message_id": request.message_id,
+                        "content": current_thought,
+                        "sequence": thought_seq,
+                        "at": thought_at or time.time(),
+                    })
+                current_thought = ""
+                thought_seq = None
+                thought_at = None
+
             async for event in runner.run_async(
                 user_id=request.user_id,
                 session_id=str(request.session_id),
@@ -236,55 +254,56 @@ class VeadkRuntime:
             ):
                 if request.interrupt_event is not None and request.interrupt_event.is_set():
                     raise RuntimeInterrupted()
+
+                # A tool call splits the reasoning into separate thought segments.
+                if len(platform_tools.records) > last_tool_count:
+                    close_thought_segment()
+                    last_tool_count = len(platform_tools.records)
+
                 thought = _event_thought(event)
                 is_partial = bool(getattr(event, "partial", False))
-                if thought and (is_partial or not thought_text):
-                    # Partial fragments accumulate; the final aggregate event
-                    # (partial=False) would duplicate the accumulated text.
-                    # Fallback: accept non-partial thought only when nothing was accumulated.
+                if thought and (is_partial or not current_thought):
+                    if thought_seq is None:
+                        thought_seq = platform_tools.next_sequence()
+                        thought_at = time.time()
                     if is_partial:
-                        thought_text += thought
+                        current_thought += thought
                         if on_event:
                             on_event({
                                 "type": "thought_delta",
                                 "message_id": request.message_id,
                                 "content": thought,
-                                "sequence": platform_tools.next_sequence(),
-                                "at": time.time(),
+                                "sequence": thought_seq,
+                                "at": thought_at,
                             })
                     else:
-                        thought_text = thought
+                        current_thought = thought
+
                 event_usage = _extract_usage(event)
                 if event_usage:
                     usage.clear()
                     usage.update(event_usage)
+
                 text = _event_text(event)
                 if text:
+                    # Text output ends the current thinking segment.
+                    close_thought_segment()
                     if not stream_started and on_event:
                         on_event({"type": "stream_start", "message_id": request.message_id, "role": "assistant"})
                         stream_started = True
                     if text.startswith(all_text) and len(text) > len(all_text):
-                        # Cumulative event: text contains everything so far + new content
                         delta = text[len(all_text):]
                         all_text = text
                     elif text != all_text:
-                        # Incremental partial: text is just the new content
                         delta = text
                         all_text += text
                     else:
-                        # Final aggregate duplicates accumulated text; skip to avoid repetition
                         delta = ""
                     final_output = all_text
                     if on_event and delta:
                         on_event({"type": "delta", "message_id": request.message_id, "content": delta, "status": "draft", "role": "assistant"})
-            if thought_text:
-                runtime_events.append({
-                    "type": "thought",
-                    "message_id": request.message_id,
-                    "content": thought_text,
-                    "sequence": platform_tools.next_sequence(),
-                    "at": time.time(),
-                })
+
+            close_thought_segment()
             return final_output, usage
 
         try:
