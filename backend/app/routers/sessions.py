@@ -240,6 +240,15 @@ async def _generate_and_persist(
 ) -> Message:
     context = build_runtime_context(db, session, query, settings)
     prompt = context["prompt"]
+    # Include prior conversation turns so multi-turn context works.
+    # `history` excludes the current user message and the empty draft assistant message.
+    prior_turns = [item for item in history if item.get("content", "").strip()]
+    if prior_turns:
+        history_text = "\n".join(
+            f"{'用户' if item['role'] == 'user' else '助手'}: {item['content']}"
+            for item in prior_turns
+        )
+        prompt = f"## 对话历史\n{history_text}\n\n{prompt}"
     if resume_prefix:
         prompt += f"\n\n## 已生成内容\n{resume_prefix}\n\n请从中断点继续，不要重复已生成内容。"
     model = context["model"]
@@ -417,7 +426,12 @@ async def send_message(
 
     history = [
         {"role": message.role, "content": message.content}
-        for message in db.scalars(select(Message).where(Message.session_id == session.id).order_by(Message.id.desc()).limit(20)).all()
+        for message in db.scalars(
+            select(Message).where(
+                Message.session_id == session.id,
+                Message.id < user_message.id,
+            ).order_by(Message.id.desc()).limit(20)
+        ).all()
     ][::-1]
     interrupt_event = threading.Event()
     _running_states[session.id] = {"event": interrupt_event, "message_id": assistant_message.message_id, "query": payload.content, "history": history}
