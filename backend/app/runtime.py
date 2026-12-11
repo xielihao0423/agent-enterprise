@@ -235,13 +235,17 @@ class VeadkRuntime:
             def close_thought_segment() -> None:
                 nonlocal current_thought, thought_seq, thought_at
                 if current_thought and thought_seq is not None:
-                    runtime_events.append({
-                        "type": "thought",
-                        "message_id": request.message_id,
-                        "content": current_thought,
-                        "sequence": thought_seq,
-                        "at": thought_at or time.time(),
-                    })
+                    # Skip the final aggregate if it duplicates the last emitted thought.
+                    last_thought = next((e for e in reversed(runtime_events) if e.get("type") == "thought"), None)
+                    is_duplicate = last_thought is not None and last_thought.get("content") == current_thought
+                    if not is_duplicate:
+                        runtime_events.append({
+                            "type": "thought",
+                            "message_id": request.message_id,
+                            "content": current_thought,
+                            "sequence": thought_seq,
+                            "at": thought_at or time.time(),
+                        })
                 current_thought = ""
                 thought_seq = None
                 thought_at = None
