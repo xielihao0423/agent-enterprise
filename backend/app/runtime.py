@@ -265,23 +265,29 @@ class VeadkRuntime:
                     last_tool_count = len(platform_tools.records)
 
                 thought = _event_thought(event)
-                is_partial = bool(getattr(event, "partial", False))
-                if thought and (is_partial or not current_thought):
+                if thought:
                     if thought_seq is None:
                         thought_seq = platform_tools.next_sequence()
                         thought_at = time.time()
-                    if is_partial:
-                        current_thought += thought
-                        if on_event:
-                            on_event({
-                                "type": "thought_delta",
-                                "message_id": request.message_id,
-                                "content": thought,
-                                "sequence": thought_seq,
-                                "at": thought_at,
-                            })
-                    else:
+                    # Use the same startswith strategy as body text: handles both
+                    # cumulative partial events and incremental delta fragments.
+                    if thought.startswith(current_thought) and len(thought) > len(current_thought):
+                        thought_delta = thought[len(current_thought):]
                         current_thought = thought
+                    elif thought != current_thought:
+                        thought_delta = thought
+                        current_thought += thought
+                    else:
+                        # Final aggregate duplicates accumulated partials; skip.
+                        thought_delta = ""
+                    if thought_delta and on_event:
+                        on_event({
+                            "type": "thought_delta",
+                            "message_id": request.message_id,
+                            "content": thought_delta,
+                            "sequence": thought_seq,
+                            "at": thought_at,
+                        })
 
                 event_usage = _extract_usage(event)
                 if event_usage:
