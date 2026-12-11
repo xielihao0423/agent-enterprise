@@ -425,12 +425,12 @@ async def send_message(
     bus.publish_threadsafe(session.id, {"type": "status", "status": "running", "message_id": assistant_message.message_id})
 
     history = [
-        {"role": message.role, "content": message.content}
+        {"role": message.role, "content": (message.content or "")[:500]}
         for message in db.scalars(
             select(Message).where(
                 Message.session_id == session.id,
                 Message.id < user_message.id,
-            ).order_by(Message.id.desc()).limit(20)
+            ).order_by(Message.id.desc()).limit(10)
         ).all()
     ][::-1]
     interrupt_event = threading.Event()
