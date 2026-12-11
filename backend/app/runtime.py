@@ -237,16 +237,23 @@ class VeadkRuntime:
                 if request.interrupt_event is not None and request.interrupt_event.is_set():
                     raise RuntimeInterrupted()
                 thought = _event_thought(event)
-                if thought:
-                    thought_text += thought
-                    if on_event:
-                        on_event({
-                            "type": "thought_delta",
-                            "message_id": request.message_id,
-                            "content": thought,
-                            "sequence": platform_tools.next_sequence(),
-                            "at": time.time(),
-                        })
+                is_partial = bool(getattr(event, "partial", False))
+                if thought and (is_partial or not thought_text):
+                    # Partial fragments accumulate; the final aggregate event
+                    # (partial=False) would duplicate the accumulated text.
+                    # Fallback: accept non-partial thought only when nothing was accumulated.
+                    if is_partial:
+                        thought_text += thought
+                        if on_event:
+                            on_event({
+                                "type": "thought_delta",
+                                "message_id": request.message_id,
+                                "content": thought,
+                                "sequence": platform_tools.next_sequence(),
+                                "at": time.time(),
+                            })
+                    else:
+                        thought_text = thought
                 event_usage = _extract_usage(event)
                 if event_usage:
                     usage.clear()
