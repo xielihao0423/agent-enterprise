@@ -193,12 +193,13 @@ class VeadkRuntime:
             raise error from exc
         try:
             from google.adk.agents import RunConfig
+            from google.adk.agents._streaming_mode import StreamingMode
             from google.genai import types
         except Exception as exc:
             raise APIError("RUNTIME_ERROR", "veadk 运行时依赖不完整", 500, type(exc).__name__) from exc
 
         new_message = types.Content(role="user", parts=[types.Part(text=request.prompt)])
-        run_config = RunConfig(max_llm_calls=100)
+        run_config = RunConfig(max_llm_calls=100, streaming_mode=StreamingMode.SSE)
         usage: dict[str, int] = {}
 
         async def ensure_session() -> None:
@@ -224,7 +225,7 @@ class VeadkRuntime:
         async def execute() -> tuple[str, dict[str, int]]:
             await ensure_session()
             final_output = ""
-            previous_output = ""
+            all_text = ""
             stream_started = False
             async for event in runner.run_async(
                 user_id=request.user_id,
@@ -255,15 +256,18 @@ class VeadkRuntime:
                     if not stream_started and on_event:
                         on_event({"type": "stream_start", "message_id": request.message_id, "role": "assistant"})
                         stream_started = True
-                    # Compute incremental delta from cumulative text
-                    if text.startswith(previous_output) and len(text) > len(previous_output):
-                        delta = text[len(previous_output):]
-                    elif text != previous_output:
+                    if text.startswith(all_text) and len(text) > len(all_text):
+                        # Cumulative event: text contains everything so far + new content
+                        delta = text[len(all_text):]
+                        all_text = text
+                    elif text != all_text:
+                        # Incremental partial: text is just the new content
                         delta = text
+                        all_text += text
                     else:
+                        # Final aggregate duplicates accumulated text; skip to avoid repetition
                         delta = ""
-                    previous_output = text
-                    final_output = text
+                    final_output = all_text
                     if on_event and delta:
                         on_event({"type": "delta", "message_id": request.message_id, "content": delta, "status": "draft", "role": "assistant"})
             return final_output, usage

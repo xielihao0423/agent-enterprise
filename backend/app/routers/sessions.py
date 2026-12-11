@@ -265,7 +265,9 @@ async def _generate_and_persist(
     state = {"draft": ""}
 
     def on_event(event: dict[str, Any]) -> None:
-        if event.get("type") == "message_draft":
+        if event.get("type") == "delta":
+            state["draft"] += event.get("content", "")
+        elif event.get("type") == "message_draft":
             state["draft"] = event.get("content", state["draft"])
         bus.publish_threadsafe(session.id, event)
 
