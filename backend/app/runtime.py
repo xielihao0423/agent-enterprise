@@ -226,6 +226,7 @@ class VeadkRuntime:
             await ensure_session()
             final_output = ""
             all_text = ""
+            thought_text = ""
             stream_started = False
             async for event in runner.run_async(
                 user_id=request.user_id,
@@ -237,16 +238,15 @@ class VeadkRuntime:
                     raise RuntimeInterrupted()
                 thought = _event_thought(event)
                 if thought:
-                    thought_event = {
-                        "type": "thought",
-                        "message_id": request.message_id,
-                        "content": thought,
-                        "sequence": platform_tools.next_sequence(),
-                        "at": time.time(),
-                    }
-                    runtime_events.append(thought_event)
+                    thought_text += thought
                     if on_event:
-                        on_event(thought_event)
+                        on_event({
+                            "type": "thought_delta",
+                            "message_id": request.message_id,
+                            "content": thought,
+                            "sequence": platform_tools.next_sequence(),
+                            "at": time.time(),
+                        })
                 event_usage = _extract_usage(event)
                 if event_usage:
                     usage.clear()
@@ -270,6 +270,14 @@ class VeadkRuntime:
                     final_output = all_text
                     if on_event and delta:
                         on_event({"type": "delta", "message_id": request.message_id, "content": delta, "status": "draft", "role": "assistant"})
+            if thought_text:
+                runtime_events.append({
+                    "type": "thought",
+                    "message_id": request.message_id,
+                    "content": thought_text,
+                    "sequence": platform_tools.next_sequence(),
+                    "at": time.time(),
+                })
             return final_output, usage
 
         try:

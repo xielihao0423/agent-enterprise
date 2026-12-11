@@ -187,10 +187,17 @@ export default function ChatPage() {
             agent_id: event.agent_id ?? item.agent_id,
             agent_name: event.agent_name ?? item.agent_name,
           } : item));
-        } else if (event.type === 'thought' || event.type === 'tool_call') {
+        } else if (event.type === 'thought_delta') {
+          setLiveEvents((previous) => {
+            const last = previous[previous.length - 1];
+            if (last && last.type === 'thought') {
+              return [...previous.slice(0, -1), { ...last, content: String(last.content ?? '') + String(event.content ?? '') }];
+            }
+            return [...previous, { type: 'thought', content: String(event.content ?? '') }];
+          });
+        } else if (event.type === 'tool_call') {
           setLiveEvents((previous) => [...previous, {
             type: event.type,
-            content: event.content,
             tool_name: event.tool_name,
             input: event.input,
             output: event.output,
