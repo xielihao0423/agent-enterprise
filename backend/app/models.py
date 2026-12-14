@@ -235,6 +235,7 @@ class FeishuBot(TimestampMixin, Base):
     binding_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     verification_token_encrypted: Mapped[str] = mapped_column(Text, default="")
     encrypt_key_encrypted: Mapped[str] = mapped_column(Text, default="")
+    user_access_token_encrypted: Mapped[str] = mapped_column(Text, default="")
     mode: Mapped[str] = mapped_column(String(20), default="webhook")
     agent_id: Mapped[int | None] = mapped_column(ForeignKey("agents.id", ondelete="SET NULL"), nullable=True)
     status: Mapped[str] = mapped_column(String(20), default="offline")

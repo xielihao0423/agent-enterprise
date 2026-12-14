@@ -38,6 +38,7 @@ def serialize_bot(bot: FeishuBot, settings: Settings) -> FeishuBotResponse:
         data["app_secret_masked"] = mask_secret(secret)
     else:
         data["app_secret_masked"] = ""
+    data["has_user_access_token"] = bool(bot.user_access_token_encrypted)
     return FeishuBotResponse.model_validate(data)
 
 
@@ -65,7 +66,13 @@ def create_bot(
 ):
     if payload.agent_id:
         get_object_or_404(db, Agent, payload.agent_id)
-    bot = FeishuBot(name=payload.name, mode=payload.mode, agent_id=payload.agent_id, status="scan_pending")
+    bot = FeishuBot(
+        name=payload.name,
+        mode=payload.mode,
+        agent_id=payload.agent_id,
+        status="scan_pending",
+        user_access_token_encrypted=encrypt_secret(payload.user_access_token, settings.encryption_key) if payload.user_access_token else "",
+    )
     db.add(bot)
     db.flush()
     record_audit(db, user.username, "create", "feishu_bot", bot.id, {"name": bot.name})
@@ -83,11 +90,17 @@ def update_bot(
 ):
     bot = get_object_or_404(db, FeishuBot, bot_id)
     values = payload.model_dump(exclude_unset=True)
+    has_token_update = "user_access_token" in values
+    user_access_token = values.pop("user_access_token", None)
+    if has_token_update:
+        # Empty string explicitly clears the optional token; no credential is logged.
+        bot.user_access_token_encrypted = encrypt_secret(user_access_token, settings.encryption_key) if user_access_token else ""
     if "agent_id" in values and values["agent_id"]:
         get_object_or_404(db, Agent, values["agent_id"])
     for field, value in values.items():
         setattr(bot, field, value)
-    record_audit(db, user.username, "update", "feishu_bot", bot.id, {"fields": list(values)})
+    audit_fields = [*values, *(["user_access_token"] if has_token_update else [])]
+    record_audit(db, user.username, "update", "feishu_bot", bot.id, {"fields": audit_fields})
     db.commit()
     return serialize_bot(bot, settings)
 

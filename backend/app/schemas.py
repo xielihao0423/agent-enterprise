@@ -333,6 +333,7 @@ class FeishuBotCreate(BaseModel):
     name: str
     mode: Literal["webhook", "long_connection"] = "long_connection"
     agent_id: int | None = None
+    user_access_token: str = ""
 
 
 class FeishuBotScanResponse(BaseModel):
@@ -348,6 +349,7 @@ class FeishuBotUpdate(BaseModel):
     mode: Literal["webhook", "long_connection"] | None = None
     agent_id: int | None = None
     status: Literal["online", "offline"] | None = None
+    user_access_token: str | None = None
 
 
 class FeishuBotResponse(BaseModel):
@@ -357,6 +359,7 @@ class FeishuBotResponse(BaseModel):
     name: str
     app_id: str | None
     app_secret_masked: str
+    has_user_access_token: bool = False
     binding_code: str | None
     mode: str
     agent_id: int | None

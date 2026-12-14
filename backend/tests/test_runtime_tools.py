@@ -83,3 +83,28 @@ def test_search_knowledge_uses_only_agent_bindings(client, admin_headers):
 
 def test_shell_timeout_defaults_to_120_seconds():
     assert inspect.signature(PlatformRuntimeTools.run_shell).parameters["timeout_seconds"].default == 120
+
+
+def test_run_shell_injects_lark_credentials_for_bound_agent(client, admin_headers, tmp_path):
+    from app.config import get_settings
+    from app.database import get_session_factory
+    from app.models import FeishuBot
+    from tests.conftest import create_agent
+
+    agent = create_agent(client, admin_headers)
+    response = client.post(
+        "/api/feishu-bots",
+        headers=admin_headers,
+        json={"name": "CLI Bot", "mode": "long_connection", "agent_id": agent["id"], "user_access_token": "user-token-test"},
+    )
+    bot_id = response.json()["id"]
+    with get_session_factory()() as db:
+        bot = db.get(FeishuBot, bot_id)
+        bot.app_id = "cli_test"
+        db.commit()
+    settings = get_settings().model_copy(update={"shell_enabled": True, "upload_dir": str(tmp_path)})
+    result = PlatformRuntimeTools(agent["id"], 9, settings).run_shell(
+        'printf "%s|%s|%s" "$LARKSUITE_CLI_APP_ID" "$LARKSUITE_CLI_BRAND" "$LARKSUITE_CLI_USER_ACCESS_TOKEN"'
+    )
+    assert result["success"] is True
+    assert result["stdout"] == "cli_test|feishu|****"

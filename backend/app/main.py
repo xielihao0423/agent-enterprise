@@ -73,6 +73,7 @@ def ensure_sqlite_columns() -> None:
             "binding_code": "ALTER TABLE feishu_bots ADD COLUMN binding_code VARCHAR(64)",
             "binding_payload": "ALTER TABLE feishu_bots ADD COLUMN binding_payload TEXT NOT NULL DEFAULT ''",
             "binding_expires_at": "ALTER TABLE feishu_bots ADD COLUMN binding_expires_at DATETIME",
+            "user_access_token_encrypted": "ALTER TABLE feishu_bots ADD COLUMN user_access_token_encrypted TEXT NOT NULL DEFAULT ''",
         },
     }
     with engine.begin() as connection:

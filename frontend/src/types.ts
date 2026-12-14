@@ -156,6 +156,7 @@ export interface FeishuBot {
   name: string;
   app_id: string | null;
   app_secret_masked: string;
+  has_user_access_token: boolean;
   binding_code: string | null;
   mode: string;
   agent_id: number | null;

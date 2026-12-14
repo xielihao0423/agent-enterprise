@@ -14,7 +14,8 @@ from sqlalchemy import select
 
 from app.config import Settings, effective_skill_scan_roots
 from app.database import get_session_factory
-from app.models import AgentSkillBinding, Skill
+from app.models import AgentSkillBinding, FeishuBot, Skill
+from app.security import decrypt_secret
 from app.utils import record_audit
 
 _MAX_SKILL_BYTES = 2 * 1024 * 1024
@@ -119,6 +120,25 @@ class PlatformRuntimeTools:
             })
         return output
 
+    def _lark_cli_environment(self) -> dict[str, str]:
+        """Resolve the current Agent's Feishu credentials at invocation time."""
+        with get_session_factory()() as db:
+            bot = db.scalar(
+                select(FeishuBot).where(
+                    FeishuBot.agent_id == self.agent_id,
+                    FeishuBot.app_id.is_not(None),
+                ).order_by(FeishuBot.id.desc()).limit(1)
+            )
+            if bot is None or not bot.app_id:
+                return {}
+            env = {
+                "LARKSUITE_CLI_APP_ID": bot.app_id,
+                "LARKSUITE_CLI_BRAND": "feishu",
+            }
+            if bot.user_access_token_encrypted:
+                env["LARKSUITE_CLI_USER_ACCESS_TOKEN"] = decrypt_secret(bot.user_access_token_encrypted, self.settings.encryption_key)
+            return env
+
     def run_shell(self, command: str, timeout_seconds: int = 120) -> dict[str, Any]:
         """Run a command in the Session-specific workspace when explicitly enabled.
 
@@ -141,7 +161,8 @@ class PlatformRuntimeTools:
 
             workspace = Path(self.settings.upload_dir).expanduser().resolve() / "runtime" / "sessions" / str(self.session_id)
             workspace.mkdir(parents=True, exist_ok=True)
-            env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "LANG": "C.UTF-8", "HOME": str(workspace), "PWD": str(workspace)}
+            lark_env = self._lark_cli_environment()
+            env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "LANG": "C.UTF-8", "HOME": str(workspace), "PWD": str(workspace), **lark_env}
             process = subprocess.Popen(
                 command_text,
                 shell=True,
@@ -162,6 +183,10 @@ class PlatformRuntimeTools:
                     process.kill()
                 process.communicate()
                 return {"success": False, "error": {"code": "SHELL_TIMEOUT", "message": f"Command exceeded {timeout_seconds}s"}, "workspace": str(workspace)}
+            token = lark_env.get("LARKSUITE_CLI_USER_ACCESS_TOKEN", "")
+            if token:
+                stdout = stdout.replace(token, "****")
+                stderr = stderr.replace(token, "****")
             return {
                 "success": process.returncode == 0,
                 "exit_code": process.returncode,

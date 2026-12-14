@@ -111,3 +111,9 @@
 - [x] 16.1 后端 `message_draft` 事件补充 `status: draft` 与 `role: assistant`，前端实时渲染流式内容和闪烁光标。
 - [x] 16.2 运行提示从技术内部信息改为“正在思考…，回复将实时展示”。
 - [x] 16.3 添加模型改为按钮 + Modal 弹窗，与飞书创建模式一致；前端 TypeScript/Vite 构建通过。
+
+## 17. Lark CLI 用户凭证注入
+
+- [x] 17.1 飞书机器人新增可选用户 OAuth Token，使用 AES-256-GCM 加密保存，接口仅返回配置状态，支持替换与清除。
+- [x] 17.2 绑定 Agent 执行 Shell 时按机器人配置注入 `LARKSUITE_CLI_USER_ACCESS_TOKEN`、`LARKSUITE_CLI_APP_ID`、`LARKSUITE_CLI_BRAND=feishu`，工具输出中的明文 Token 会被掩码。
+- [x] 17.3 创建与编辑弹窗补充 Token 的 OAuth 来源、用户权限、过期与官方文档说明，区分扫码创建机器人与用户授权。

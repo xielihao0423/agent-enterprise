@@ -30,7 +30,7 @@ frontend/
 4. **Skill 库**：按顺序扫描本机 Skill 目录、全局同名去重、返回每个目录“发现 / 计入”；支持上传 SKILL.md 或 ZIP 包并进入待审批，支持审批通过 / 拒绝与详情查看；外部和上传 Skill 正文不进入 system prompt。
 5. **知识库**：PDF/DOCX/TXT/MD/CSV 上传、分块、本地哈希或 API Embedding、混合检索、Top-K/阈值绑定、试检索、重建索引。
 6. **长期记忆**：Agent/用户/会话三级作用域，自动或手动写入，按查询相关性注入，可按作用域清理。
-7. **飞书机器人**：通过 `lark-oapi 1.9.0 register_app` 官方 OAuth Device Flow 扫码创建应用，`create_only=True`，预置最小机器人基座、单聊/群聊@接收、发送和资源读取权限；真实授权 URL 使用标准 QR 编码，App Secret 加密，1:1 Agent 绑定；Webhook 与长连接共用持久化、推理和发送 helper，每条消息只回复一次；lark 回调在独立线程的新 event loop 中处理，扫码后首次连接按配置延迟启动，避免陈旧事件路由。
+7. **飞书机器人**：通过 `lark-oapi 1.9.0 register_app` 官方 OAuth Device Flow 扫码创建应用，`create_only=True`，预置最小机器人基座、单聊/群聊@接收、发送和资源读取权限；真实授权 URL 使用标准 QR 编码，App Secret 加密，1:1 Agent 绑定；Webhook 与长连接共用持久化、推理和发送 helper，每条消息只回复一次；lark 回调在独立线程的新 event loop 中处理，扫码后首次连接按配置延迟启动，避免陈旧事件路由。可额外加密保存用户 OAuth `access_token`，并在绑定 Agent 执行 Shell 时注入 `LARKSUITE_CLI_USER_ACCESS_TOKEN`、`LARKSUITE_CLI_APP_ID` 和 `LARKSUITE_CLI_BRAND=feishu`。
 8. **Runtime Tools**：通过 veadk `Agent(tools=[...])` 原生工具循环提供 `run_shell`、`load_skill`、`install_skill`、`search_knowledge`；其中 `search_knowledge` 复用原生 `LoadKnowledgebaseTool`，以只读平台 Backend 适配 SQLAlchemy 检索；已移除旧的预检索 `kb_search` 人工记录。知识库和 Skill 仅限当前 Agent 的启用绑定；URL 安装只进入待审批；Shell 使用独立 Session 工作目录、默认 120 秒超时（可配置 1–120 秒）和输出截断（并非 OS 沙箱），`AGENT_ENT_SHELL_ENABLED` 默认为 `true`，允许执行任意命令；命令继承后端服务 OS 账号权限，设为 `false` 可完全关闭。
 9. **对话与 Session**：多会话、上下文隔离、消息历史、SSE、中断/续跑/关闭、附件、执行轨迹；使用持久化随机 `sess_<hex>` 与 `trace_<hex>` 公开 ID，点击新建立即创建，首条消息提交后立即通过 SSE 更新标题；全局 Agent 选择器仅筛选 Session 并决定新建归属，不修改历史会话；独立 Session 列表和详情展示输入/输出/总 Token，支持搜索筛选、统计及确认后删除关联数据；思考过程与工具调用按实际顺序展示，Input/Output 使用上下布局，ToolCall 使用运行内序号。
 10. **运维审计**：操作审计、Token 用量、错误统计、请求日志、执行轨迹与工具调用；`/api/audit/conversations` 提供 Agent 对话审计，关联用户/Assistant 消息、Session/Trace/Message ID、Token、运行事件及完整工具输入输出。
@@ -50,6 +50,8 @@ frontend/
 ## 飞书扫码创建说明
 
 官方文档：[一键创建应用（Python）](https://open.feishu.cn/document/mcp_open_tools/scan-to-create-an-app-in-one-click)。平台使用 `register_app` 的后台轮询结果自动保存 App ID/Secret，不需要用户在平台手工填写 Secret。预置权限为 `im:message:send_as_bot`、`im:message.p2p_msg:readonly`、`im:message.group_at_msg:readonly`、`im:message:readonly`，事件为 `im.message.receive_v1`。官方 `addons` 不允许配置事件请求地址、加密 Key 等敏感开发配置，因此 Webhook 模式仍需在开发者后台设置回调地址。
+
+机器人扫码创建只生成 App ID/Secret，不会生成用户 Token。需要 `lark-cli --as user` 时，应先为同一 App 开通所需用户级权限并发布版本，再通过 OAuth Device Flow 或 Authorization Code Flow 完成用户授权，将返回的 `access_token` 填入机器人配置。Token 可能过期，当前版本需重新授权并更新；`lark-cli auth login` 默认把 Token 存入系统安全存储，不会直接打印供复制。
 
 ## 本地运行
 
@@ -100,7 +102,7 @@ docker compose up --build -d
 ## 安全
 
 - 登录使用 JWT；密码使用 PBKDF2-SHA256，迭代 390,000 次。
-- 模型 API Key、飞书 App Secret/验证 Token/加密 Key 均使用 AES-256-GCM 加密存储。
+- 模型 API Key、飞书 App Secret/User Access Token/验证 Token/加密 Key 均使用 AES-256-GCM 加密存储。
 - 所有管理 API 要求管理员；普通用户仅可访问会话与被分配 Agent。
 - CORS 只允许 `AGENT_ENT_CORS_ORIGINS` 白名单。
 - `AGENT_ENT_SHELL_ENABLED` 默认为 `true`，Agent 可执行任意 Shell 命令；这不是 OS 沙箱，命令拥有后端服务账号的系统权限。设置为 `false` 后平台拒绝执行 Shell。
