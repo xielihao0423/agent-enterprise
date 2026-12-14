@@ -342,7 +342,7 @@ class VeadkRuntime:
                     else:
                         delta = ""
                     all_text += delta
-                    final_output = all_text
+                    final_output = current_text
                     if delta:
                         if text_seq is None:
                             text_seq = platform_tools.next_sequence()

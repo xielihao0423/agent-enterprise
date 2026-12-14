@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Brain, Check, ChevronRight, Copy, MessageSquareText, Wrench } from 'lucide-react';
+import { Brain, Check, ChevronRight, Copy, Wrench } from 'lucide-react';
 import type { ToolCall, Trace } from '../types';
 import { StatusPill } from './ui';
 
@@ -74,16 +74,16 @@ export function ThoughtDetails({ event, defaultOpen = false }: { event: Record<s
   );
 }
 
-export function TextSegmentDetails({ content, defaultOpen = false }: { content: string; defaultOpen?: boolean }) {
+export function TextSegmentDetails({ content }: { content: string }) {
   return (
-    <details className="group overflow-hidden rounded-xl border border-brand/15 bg-brand-soft/30" open={defaultOpen}>
-      <summary className="flex cursor-pointer list-none items-center gap-2 px-3 py-2.5 text-xs text-brand hover:bg-brand-soft/40">
-        <ChevronRight size={13} className="transition group-open:rotate-90" />
-        <MessageSquareText size={14} />
-        <strong>阶段性输出</strong>
-      </summary>
-      <div className="whitespace-pre-wrap break-words border-t border-brand/10 px-3 py-3 text-xs leading-6 text-ink600">{content}</div>
-    </details>
+    <div className="w-fit max-w-full overflow-hidden rounded-2xl rounded-tl-sm border border-lineSoft bg-white px-4 py-3 text-ink shadow-sm">
+      <div className="mb-1.5 flex items-center gap-2 text-[10px] text-muted">
+        <strong>Agent</strong>
+      </div>
+      <div className="whitespace-pre-wrap text-[13px] leading-6 break-words [overflow-wrap:anywhere] [&_p]:my-1.5 [&_p]:break-words [&_a]:break-all [&_pre]:max-w-full [&_pre]:overflow-auto [&_pre]:rounded-lg [&_pre]:bg-slate-950 [&_pre]:p-3 [&_pre]:text-[11px] [&_pre]:text-slate-100">
+        {content}
+      </div>
+    </div>
   );
 }
 
@@ -121,7 +121,7 @@ export function TraceTimeline({ trace, defaultOpen = false }: { trace: Trace; de
   let callIndex = 0;
   return <div className="grid w-full gap-2">{items.map((item) => {
     if (item.event?.type === 'text_segment') {
-      return <TextSegmentDetails key={item.key} content={String(item.event.content ?? '')} defaultOpen />;
+      return <TextSegmentDetails key={item.key} content={String(item.event.content ?? '')} />;
     }
     if (item.event) return <ThoughtDetails key={item.key} event={item.event} defaultOpen />;
     callIndex += 1;
