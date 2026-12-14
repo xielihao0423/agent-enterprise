@@ -81,7 +81,9 @@ def test_sqlite_migration_backfills_random_session_ids(tmp_path, monkeypatch):
     with engine.begin() as connection:
         connection.execute(text("CREATE TABLE sessions (id INTEGER PRIMARY KEY)"))
         connection.execute(text("CREATE TABLE models (id INTEGER PRIMARY KEY)"))
+        connection.execute(text("CREATE TABLE agents (id INTEGER PRIMARY KEY)"))
         connection.execute(text("CREATE TABLE feishu_bots (id INTEGER PRIMARY KEY)"))
+        connection.execute(text("CREATE TABLE messages (id INTEGER PRIMARY KEY)"))
         connection.execute(text("CREATE TABLE execution_traces (id INTEGER PRIMARY KEY)"))
         connection.execute(text("INSERT INTO sessions (id) VALUES (1), (2)"))
         connection.execute(text("INSERT INTO execution_traces (id) VALUES (1), (2)"))
@@ -90,11 +92,21 @@ def test_sqlite_migration_backfills_random_session_ids(tmp_path, monkeypatch):
     with engine.connect() as connection:
         rows = connection.execute(text("SELECT public_id FROM sessions ORDER BY id")).scalars().all()
         trace_rows = connection.execute(text("SELECT public_id FROM execution_traces ORDER BY id")).scalars().all()
+        bot_columns = {row[1] for row in connection.execute(text("PRAGMA table_info(feishu_bots)")).all()}
     assert len(rows) == 2
     assert len(set(rows)) == 2
     assert all(value.startswith("sess_") for value in rows)
     assert len(set(trace_rows)) == 2
     assert all(value.startswith("trace_") for value in trace_rows)
+    assert {
+        "user_access_token_encrypted",
+        "user_refresh_token_encrypted",
+        "user_access_token_expires_at",
+        "user_refresh_token_expires_at",
+        "user_token_scope",
+        "user_authorization_status",
+        "user_authorization_detail",
+    } <= bot_columns
 
 
 def test_trace_has_persistent_random_public_id():

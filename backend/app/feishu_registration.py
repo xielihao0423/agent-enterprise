@@ -104,8 +104,11 @@ class FeishuRegistrationManager:
                     bot = db.get(FeishuBot, bot_id)
                     if bot is None or bot.binding_code != binding_code:
                         return
+                    from app.feishu_user_authorization import clear_user_authorization
                     from app.security import encrypt_secret
 
+                    if bot.app_id != result["client_id"]:
+                        clear_user_authorization(bot)
                     bot.app_id = result["client_id"]
                     bot.app_secret_encrypted = encrypt_secret(result["client_secret"], settings.encryption_key)
                     bot.binding_code = None

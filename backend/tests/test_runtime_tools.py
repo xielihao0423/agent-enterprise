@@ -1,5 +1,6 @@
 import inspect
 from contextlib import contextmanager
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
@@ -86,21 +87,22 @@ def test_shell_timeout_defaults_to_120_seconds():
 
 
 def test_run_shell_injects_lark_credentials_for_bound_agent(client, admin_headers, tmp_path):
-    from app.config import get_settings
-    from app.database import get_session_factory
     from app.models import FeishuBot
-    from tests.conftest import create_agent
+    from app.security import encrypt_secret
 
     agent = create_agent(client, admin_headers)
     response = client.post(
         "/api/feishu-bots",
         headers=admin_headers,
-        json={"name": "CLI Bot", "mode": "long_connection", "agent_id": agent["id"], "user_access_token": "user-token-test"},
+        json={"name": "CLI Bot", "mode": "long_connection", "agent_id": agent["id"]},
     )
+    assert response.json()["has_user_access_token"] is False
     bot_id = response.json()["id"]
     with get_session_factory()() as db:
         bot = db.get(FeishuBot, bot_id)
         bot.app_id = "cli_test"
+        bot.user_access_token_encrypted = encrypt_secret("user-token-test", get_settings().encryption_key)
+        bot.user_authorization_status = "authorized"
         db.commit()
     settings = get_settings().model_copy(update={"shell_enabled": True, "upload_dir": str(tmp_path)})
     result = PlatformRuntimeTools(agent["id"], 9, settings).run_shell(
@@ -108,3 +110,75 @@ def test_run_shell_injects_lark_credentials_for_bound_agent(client, admin_header
     )
     assert result["success"] is True
     assert result["stdout"] == "cli_test|feishu|****"
+
+
+def test_run_shell_refreshes_expired_lark_user_token(client, admin_headers, tmp_path, monkeypatch):
+    import httpx
+
+    from app.models import FeishuBot
+    from app.security import decrypt_secret, encrypt_secret
+
+    agent = create_agent(client, admin_headers)
+    bot_id = client.post(
+        "/api/feishu-bots",
+        headers=admin_headers,
+        json={"name": "Refresh Bot", "agent_id": agent["id"]},
+    ).json()["id"]
+    settings = get_settings().model_copy(update={"shell_enabled": True, "upload_dir": str(tmp_path)})
+    now = datetime.now(timezone.utc)
+    with get_session_factory()() as db:
+        bot = db.get(FeishuBot, bot_id)
+        bot.app_id = "cli_refresh"
+        bot.app_secret_encrypted = encrypt_secret("app-secret-test", settings.encryption_key)
+        bot.user_access_token_encrypted = encrypt_secret("expired-user-token", settings.encryption_key)
+        bot.user_refresh_token_encrypted = encrypt_secret("refresh-token-test", settings.encryption_key)
+        bot.user_access_token_expires_at = now - timedelta(minutes=1)
+        bot.user_refresh_token_expires_at = now + timedelta(days=1)
+        bot.user_authorization_status = "authorized"
+        db.commit()
+
+    def refresh_response(url, json, timeout):
+        assert json["grant_type"] == "refresh_token"
+        assert json["refresh_token"] == "refresh-token-test"
+        return httpx.Response(200, json={
+            "access_token": "refreshed-user-token",
+            "refresh_token": "next-refresh-token",
+            "token_type": "Bearer",
+            "expires_in": 7200,
+            "refresh_token_expires_in": 86400,
+            "scope": "docx:document:readonly offline_access",
+        })
+
+    monkeypatch.setattr("app.feishu_user_authorization.httpx.post", refresh_response)
+    result = PlatformRuntimeTools(agent["id"], 10, settings).run_shell('printf "$LARKSUITE_CLI_USER_ACCESS_TOKEN"')
+    assert result["success"] is True
+    assert result["stdout"] == "****"
+    with get_session_factory()() as db:
+        bot = db.get(FeishuBot, bot_id)
+        assert decrypt_secret(bot.user_access_token_encrypted, settings.encryption_key) == "refreshed-user-token"
+        assert decrypt_secret(bot.user_refresh_token_encrypted, settings.encryption_key) == "next-refresh-token"
+        assert bot.user_authorization_status == "authorized"
+
+
+def test_run_shell_requires_reauthorization_when_expired_without_refresh_token(client, admin_headers, tmp_path):
+    from app.models import FeishuBot
+    from app.security import encrypt_secret
+
+    agent = create_agent(client, admin_headers)
+    bot_id = client.post("/api/feishu-bots", headers=admin_headers, json={"name": "Expired Bot", "agent_id": agent["id"]}).json()["id"]
+    settings = get_settings().model_copy(update={"shell_enabled": True, "upload_dir": str(tmp_path)})
+    with get_session_factory()() as db:
+        bot = db.get(FeishuBot, bot_id)
+        bot.app_id = "cli_expired"
+        bot.user_access_token_encrypted = encrypt_secret("expired-user-token", settings.encryption_key)
+        bot.user_access_token_expires_at = datetime.now(timezone.utc) - timedelta(minutes=1)
+        bot.user_authorization_status = "authorized"
+        db.commit()
+    tools = PlatformRuntimeTools(agent["id"], 11, settings)
+    ordinary = tools.run_shell("printf ordinary-ok")
+    assert ordinary["success"] is True
+    assert ordinary["stdout"] == "ordinary-ok"
+    result = tools.run_shell("lark-cli whoami")
+    assert result["success"] is False
+    assert result["error"]["code"] == "FEISHU_USER_AUTH_REQUIRED"
+    assert "stdout" not in result

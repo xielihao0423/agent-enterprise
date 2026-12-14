@@ -19,6 +19,7 @@ from app.schemas import (
     FeishuBotResponse,
     FeishuBotScanResponse,
     FeishuBotUpdate,
+    FeishuBotUserAuthorizationResponse,
     Page,
 )
 from app.security import current_user, decrypt_secret, encrypt_secret, mask_secret, require_admin
@@ -39,6 +40,13 @@ def serialize_bot(bot: FeishuBot, settings: Settings) -> FeishuBotResponse:
     else:
         data["app_secret_masked"] = ""
     data["has_user_access_token"] = bool(bot.user_access_token_encrypted)
+    if bot.user_access_token_encrypted and bot.user_authorization_status == "not_authorized":
+        data["user_authorization_status"] = "authorized"
+    if bot.user_access_token_expires_at is not None:
+        expires_at = bot.user_access_token_expires_at
+        expires_at = expires_at.replace(tzinfo=timezone.utc) if expires_at.tzinfo is None else expires_at.astimezone(timezone.utc)
+        if expires_at <= datetime.now(timezone.utc) and bot.user_access_token_encrypted:
+            data["user_authorization_status"] = "expired"
     return FeishuBotResponse.model_validate(data)
 
 
@@ -71,7 +79,6 @@ def create_bot(
         mode=payload.mode,
         agent_id=payload.agent_id,
         status="scan_pending",
-        user_access_token_encrypted=encrypt_secret(payload.user_access_token, settings.encryption_key) if payload.user_access_token else "",
     )
     db.add(bot)
     db.flush()
@@ -90,17 +97,11 @@ def update_bot(
 ):
     bot = get_object_or_404(db, FeishuBot, bot_id)
     values = payload.model_dump(exclude_unset=True)
-    has_token_update = "user_access_token" in values
-    user_access_token = values.pop("user_access_token", None)
-    if has_token_update:
-        # Empty string explicitly clears the optional token; no credential is logged.
-        bot.user_access_token_encrypted = encrypt_secret(user_access_token, settings.encryption_key) if user_access_token else ""
     if "agent_id" in values and values["agent_id"]:
         get_object_or_404(db, Agent, values["agent_id"])
     for field, value in values.items():
         setattr(bot, field, value)
-    audit_fields = [*values, *(["user_access_token"] if has_token_update else [])]
-    record_audit(db, user.username, "update", "feishu_bot", bot.id, {"fields": audit_fields})
+    record_audit(db, user.username, "update", "feishu_bot", bot.id, {"fields": list(values)})
     db.commit()
     return serialize_bot(bot, settings)
 
@@ -109,6 +110,7 @@ def update_bot(
 def delete_bot(bot_id: int, request: Request, db: Session = Depends(get_db), user: User = Depends(require_admin)):
     bot = get_object_or_404(db, FeishuBot, bot_id)
     request.app.state.feishu_registrations.cancel(bot_id)
+    request.app.state.feishu_user_authorizations.cancel(bot_id)
     request.app.state.feishu_long_connections.stop_bot(bot_id)
     record_audit(db, user.username, "delete", "feishu_bot", bot_id, {})
     db.delete(bot)
@@ -185,6 +187,32 @@ def create_scan_binding(
         authorization_url=state.url,
         qr_svg=_qr_svg(state.url),
         expires_at=state.expires_at or datetime.now(timezone.utc) + timedelta(seconds=state.expire_in),
+    )
+
+
+@router.post("/feishu-bots/{bot_id}/user-authorization", response_model=FeishuBotUserAuthorizationResponse)
+def create_user_authorization(
+    bot_id: int,
+    request: Request,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_admin),
+    settings: Settings = Depends(get_settings),
+):
+    bot = get_object_or_404(db, FeishuBot, bot_id)
+    if not bot.app_id or not bot.app_secret_encrypted:
+        raise APIError("VALIDATION_ERROR", "请先完成机器人扫码创建，再发起用户授权", 422)
+    manager = request.app.state.feishu_user_authorizations
+    state = manager.start(bot.id, user.username, settings)
+    if not state.ready.wait(timeout=settings.request_timeout_seconds):
+        manager.cancel(bot.id)
+        raise APIError("CONNECTION_FAILED", "飞书用户授权链接获取超时，请检查网络后重试", 504)
+    if not state.url:
+        raise APIError("CONNECTION_FAILED", "飞书用户授权链接获取失败", 502, state.error or "unknown error")
+    return FeishuBotUserAuthorizationResponse(
+        bot_id=bot.id,
+        authorization_url=state.url,
+        qr_svg=_qr_svg(state.url),
+        expires_at=state.expires_at or datetime.now(timezone.utc) + timedelta(seconds=state.expires_in),
     )
 
 

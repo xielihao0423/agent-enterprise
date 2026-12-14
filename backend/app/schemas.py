@@ -330,10 +330,11 @@ class MemoryResponse(BaseModel):
 
 
 class FeishuBotCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     name: str
     mode: Literal["webhook", "long_connection"] = "long_connection"
     agent_id: int | None = None
-    user_access_token: str = ""
 
 
 class FeishuBotScanResponse(BaseModel):
@@ -344,12 +345,20 @@ class FeishuBotScanResponse(BaseModel):
     expires_at: datetime
 
 
+class FeishuBotUserAuthorizationResponse(BaseModel):
+    bot_id: int
+    authorization_url: str
+    qr_svg: str
+    expires_at: datetime
+
+
 class FeishuBotUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     name: str | None = None
     mode: Literal["webhook", "long_connection"] | None = None
     agent_id: int | None = None
     status: Literal["online", "offline"] | None = None
-    user_access_token: str | None = None
 
 
 class FeishuBotResponse(BaseModel):
@@ -360,6 +369,9 @@ class FeishuBotResponse(BaseModel):
     app_id: str | None
     app_secret_masked: str
     has_user_access_token: bool = False
+    user_authorization_status: str = "not_authorized"
+    user_access_token_expires_at: datetime | None = None
+    user_authorization_detail: str = ""
     binding_code: str | None
     mode: str
     agent_id: int | None

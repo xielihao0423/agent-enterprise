@@ -5,6 +5,7 @@ import type { Agent, FeishuBot, Page } from '../types';
 import { Empty, ErrorText, Field, Modal, PageHeader, Panel, StatusPill } from '../components/ui';
 
 type ScanResponse = { bot_id: number; binding_code: string; authorization_url: string; qr_svg: string; expires_at: string };
+type UserAuthorizationResponse = { bot_id: number; authorization_url: string; qr_svg: string; expires_at: string };
 
 export default function FeishuPage() {
   const [bots, setBots] = useState<FeishuBot[]>([]);
@@ -20,9 +21,11 @@ export default function FeishuPage() {
   const [scanUrl, setScanUrl] = useState('');
   const [scanExpiresAt, setScanExpiresAt] = useState('');
   const [scanBusy, setScanBusy] = useState(false);
-  const [userAccessToken, setUserAccessToken] = useState('');
-  const [tokenTarget, setTokenTarget] = useState<FeishuBot | null>(null);
-  const [tokenBusy, setTokenBusy] = useState(false);
+  const [authTarget, setAuthTarget] = useState<FeishuBot | null>(null);
+  const [authSvg, setAuthSvg] = useState('');
+  const [authUrl, setAuthUrl] = useState('');
+  const [authExpiresAt, setAuthExpiresAt] = useState('');
+  const [authBusy, setAuthBusy] = useState(false);
 
   const load = useCallback(async () => {
     setBots((await api<Page<FeishuBot>>('/api/feishu-bots?page_size=100')).items);
@@ -47,23 +50,23 @@ export default function FeishuPage() {
   async function create() {
     setError(''); setSuccess('');
     try {
-      const bot = await api<FeishuBot>('/api/feishu-bots', { method: 'POST', body: JSON.stringify({ name, mode, agent_id: agentId ? Number(agentId) : null, user_access_token: userAccessToken }) });
-      setCreateOpen(false); setName(''); setUserAccessToken('');
+      const bot = await api<FeishuBot>('/api/feishu-bots', { method: 'POST', body: JSON.stringify({ name, mode, agent_id: agentId ? Number(agentId) : null }) });
+      setCreateOpen(false); setName('');
       await load();
       await generateScan(bot);
     } catch (err) { setError(err instanceof Error ? err.message : '创建机器人失败'); }
   }
 
-  async function saveToken() {
-    if (!tokenTarget) return;
-    setTokenBusy(true); setError(''); setSuccess('');
+  async function generateUserAuthorization(bot: FeishuBot) {
+    setAuthBusy(true); setError(''); setSuccess('');
     try {
-      await api(`/api/feishu-bots/${tokenTarget.id}`, { method: 'PUT', body: JSON.stringify({ user_access_token: userAccessToken }) });
-      setSuccess(userAccessToken ? `已为 ${tokenTarget.name} 配置用户 Token` : `已清除 ${tokenTarget.name} 的用户 Token`);
-      setTokenTarget(null); setUserAccessToken('');
-      await load();
-    } catch (err) { setError(err instanceof Error ? err.message : '保存 Token 失败'); }
-    finally { setTokenBusy(false); }
+      const result = await api<UserAuthorizationResponse>(`/api/feishu-bots/${bot.id}/user-authorization`, { method: 'POST' });
+      setAuthTarget(bot);
+      setAuthSvg(result.qr_svg);
+      setAuthUrl(result.authorization_url);
+      setAuthExpiresAt(new Date(result.expires_at).toLocaleString());
+    } catch (err) { setError(err instanceof Error ? err.message : '获取飞书用户授权二维码失败'); }
+    finally { setAuthBusy(false); }
   }
 
   useEffect(() => {
@@ -87,6 +90,28 @@ export default function FeishuPage() {
     return () => { stopped = true; window.clearInterval(timer); };
   }, [scanTarget]);
 
+  useEffect(() => {
+    if (!authTarget) return;
+    let stopped = false;
+    const timer = window.setInterval(async () => {
+      try {
+        const data = await api<Page<FeishuBot>>('/api/feishu-bots?page_size=100');
+        if (stopped) return;
+        setBots(data.items);
+        const latest = data.items.find((item) => item.id === authTarget.id);
+        if (latest?.user_authorization_status === 'authorized' && latest.has_user_access_token) {
+          const expiresAt = latest.user_access_token_expires_at ? `，有效期至 ${new Date(latest.user_access_token_expires_at).toLocaleString()}` : '';
+          setSuccess(`飞书用户授权成功${expiresAt}`);
+          setAuthTarget(null);
+        } else if (latest?.user_authorization_status === 'failed') {
+          setError(latest.user_authorization_detail || '飞书用户授权失败，请重新生成二维码');
+          setAuthTarget(null);
+        }
+      } catch { /* Keep the authorization QR visible during a transient polling error. */ }
+    }, 2000);
+    return () => { stopped = true; window.clearInterval(timer); };
+  }, [authTarget]);
+
   async function bind(botId: number, newAgentId: string) {
     await api(`/api/feishu-bots/${botId}/agent-binding`, { method: 'PUT', body: JSON.stringify({ agent_id: newAgentId ? Number(newAgentId) : null }) });
     await load();
@@ -103,11 +128,11 @@ export default function FeishuPage() {
       <Panel title="飞书机器人">
         {bots.length ? <table className="w-full text-left text-sm"><thead><tr><th>名称</th><th>App ID</th><th>模式</th><th>状态</th><th>绑定 Agent</th><th>操作</th></tr></thead><tbody>
           {bots.map((bot) => <tr key={bot.id} className="border-t border-line">
-            <td className="py-2"><strong>{bot.name}</strong><div className="text-xs text-muted">Secret {bot.app_secret_masked || '未生成'}</div><div className="text-xs text-muted">User Token {bot.has_user_access_token ? '已配置' : '未配置'}</div></td>
+            <td className="py-2"><strong>{bot.name}</strong><div className="text-xs text-muted">Secret {bot.app_secret_masked || '未生成'}</div><div className="text-xs text-muted">用户授权：{{ authorized: '已授权', authorizing: '授权中', failed: '授权失败', expired: '已过期' }[bot.user_authorization_status] || '未授权'}{bot.user_access_token_expires_at && bot.user_authorization_status === 'authorized' ? ` · ${new Date(bot.user_access_token_expires_at).toLocaleDateString()}` : ''}</div>{bot.user_authorization_detail ? <div className="max-w-64 text-[11px] text-muted" title={bot.user_authorization_detail}>{bot.user_authorization_detail}</div> : null}</td>
             <td className="font-mono">{bot.app_id || '—'}</td><td>{bot.mode === 'long_connection' ? '长连接' : 'Webhook'}</td><td><StatusPill status={bot.status} /></td>
             <td><select className="app-select" value={bot.agent_id ? String(bot.agent_id) : ''} onChange={(event) => void bind(bot.id, event.target.value).catch((err) => setError(err instanceof Error ? err.message : '绑定失败'))}><option value="">未绑定</option>{agents.map((agent) => <option key={agent.id} value={agent.id}>{agent.name}</option>)}</select></td>
             <td className="space-y-1">
-              <button className="app-ghost !min-h-[26px] !px-2 !text-[11px]" onClick={() => { setUserAccessToken(''); setTokenTarget(bot); }}><KeyRound size={12} />Token</button>
+              <button className="app-ghost !min-h-[26px] !px-2 !text-[11px]" disabled={!bot.app_id || authBusy} onClick={() => void generateUserAuthorization(bot)}><KeyRound size={12} />{bot.has_user_access_token ? '重新授权' : '用户授权'}</button>
               <button className="app-primary !min-h-[26px] !px-2 !text-[11px]" disabled={scanBusy || bot.status === 'online'} onClick={() => void generateScan(bot)}>
                 <QrCode size={12} />{bot.app_id ? '重新扫码' : '扫码创建'}
               </button>
@@ -126,21 +151,20 @@ export default function FeishuPage() {
             <Field label="名称"><input className="app-input" value={name} onChange={(e) => setName(e.target.value)} required /></Field>
             <Field label="接入模式"><select className="app-select" value={mode} onChange={(e) => setMode(e.target.value)}><option value="long_connection">长连接（推荐）</option><option value="webhook">Webhook</option></select></Field>
             <Field label="默认绑定 Agent"><select className="app-select" value={agentId} onChange={(e) => setAgentId(e.target.value)}>{agents.map((agent) => <option key={agent.id} value={agent.id}>{agent.name}</option>)}</select></Field>
-            <Field label="User Access Token（可选，推荐）"><input className="app-input" type="password" value={userAccessToken} onChange={(e) => setUserAccessToken(e.target.value)} placeholder="已有用户 OAuth Token 时填写" autoComplete="off" /></Field>
-            <p className="text-[11px] text-muted">Token 来自同一应用的用户 OAuth 授权结果，不是 App Secret，扫码创建机器人不会自动生成。仅用于绑定 Agent 的 lark-cli 用户身份调用；过期后可在列表中更新。</p>
+            <p className="text-[11px] text-muted">完成机器人扫码创建后，可在列表点击“用户授权”，通过飞书官方授权页自动获取 lark-cli 用户凭证，无需手工填写 Token。</p>
           </div>
         </Modal>
       ) : null}
 
-      {tokenTarget ? (
-        <Modal title={`配置用户 Token：${tokenTarget.name}`} subtitle="Token 加密保存，仅在绑定 Agent 执行 lark-cli 时注入；留空可清除。" onClose={() => { setTokenTarget(null); setUserAccessToken(''); }} width="max-w-xl" footer={<>
-          <button className="app-ghost" onClick={() => { setTokenTarget(null); setUserAccessToken(''); }}>取消</button>
-          <button className="app-primary" disabled={tokenBusy} onClick={() => void saveToken()}><KeyRound size={14} />{tokenBusy ? '保存中…' : '保存 Token'}</button>
+      {authTarget ? (
+        <Modal title={`飞书用户授权：${authTarget.name}`} subtitle={`请在有效期内完成授权：${authExpiresAt}`} onClose={() => setAuthTarget(null)} width="max-w-xl" footer={<>
+          <button className="app-ghost" disabled={authBusy} onClick={() => void generateUserAuthorization(authTarget)}><RefreshCw size={14} />重新生成</button>
+          <a className="app-primary" href={authUrl} target="_blank" rel="noreferrer"><ExternalLink size={14} />打开官方授权页</a>
         </>}>
-          <div className="grid gap-3">
-            <Field label="User Access Token"><input className="app-input" type="password" value={userAccessToken} onChange={(e) => setUserAccessToken(e.target.value)} placeholder={tokenTarget.has_user_access_token ? '已配置；输入新 Token 可替换，留空清除' : '粘贴用户 OAuth 返回的 access_token'} autoComplete="off" /></Field>
-            <p className="text-[11px] leading-5 text-muted">先在飞书开发者后台为同一 App 开通所需用户权限并发布版本，再通过 OAuth Device Flow 或 Authorization Code Flow 完成用户授权，取返回的 access_token。它不是 App Secret；lark-cli auth login 默认存入系统安全存储，不会直接打印 Token。</p>
-            <a className="text-[11px] text-brand hover:underline" href="https://open.larksuite.com/document/mcp_open_tools/feishu-cli/embed-feishu-cli-in-agent" target="_blank" rel="noreferrer">查看 Lark CLI 官方凭证说明</a>
+          <div className="grid justify-items-center gap-4">
+            <div className="w-64 rounded-card border border-line bg-white p-4" dangerouslySetInnerHTML={{ __html: authSvg }} />
+            <p className="text-center text-xs leading-5 text-muted">使用飞书 App 扫码或打开官方授权页，检查并确认页面列出的用户权限。授权成功后系统自动加密保存 Token，此窗口会自动关闭。</p>
+            <div className="w-full rounded-lg border border-lineSoft bg-canvas p-3 text-xs leading-5 text-ink600">授权用于绑定 Agent 的 lark-cli 用户身份调用。权限目录来自 Lark CLI 官方配置，部分权限可能需要企业管理员审核；可在飞书中随时撤销授权。</div>
           </div>
         </Modal>
       ) : null}

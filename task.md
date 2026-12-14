@@ -117,3 +117,10 @@
 - [x] 17.1 飞书机器人新增可选用户 OAuth Token，使用 AES-256-GCM 加密保存，接口仅返回配置状态，支持替换与清除。
 - [x] 17.2 绑定 Agent 执行 Shell 时按机器人配置注入 `LARKSUITE_CLI_USER_ACCESS_TOKEN`、`LARKSUITE_CLI_APP_ID`、`LARKSUITE_CLI_BRAND=feishu`，工具输出中的明文 Token 会被掩码。
 - [x] 17.3 创建与编辑弹窗补充 Token 的 OAuth 来源、用户权限、过期与官方文档说明，区分扫码创建机器人与用户授权。
+
+## 18. 飞书用户授权自动获取 Token
+
+- [x] 18.1 移除创建/更新机器人时的手工 Token 参数和前端输入框，改为“用户授权”按钮与飞书官方 OAuth Device Flow 二维码。
+- [x] 18.2 后端自动获取并 AES-256-GCM 加密保存用户 Access/Refresh Token，持久化授权状态、到期时间、权限与审核提示；接口不返回任何 Token 明文。
+- [x] 18.3 Shell 注入前检查 Token 有效期，支持 Refresh Token 自动刷新；无刷新能力或刷新失败时明确提示重新授权，且不影响普通非 lark-cli 命令。
+- [x] 18.4 补充授权成功、拒绝、手工参数失效、Token 刷新和过期重新授权测试，并完成前端构建与 Python 编译检查。

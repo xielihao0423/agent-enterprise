@@ -14,6 +14,7 @@ from app.errors import APIError
 from app.events import EventBus
 from app.feishu_long_connection import FeishuLongConnectionManager
 from app.feishu_registration import FeishuRegistrationManager
+from app.feishu_user_authorization import FeishuUserAuthorizationManager
 from app.models import FeishuBot, RequestLog
 from app.routers import api_routers
 from app.runtime import VeadkRuntime
@@ -74,6 +75,12 @@ def ensure_sqlite_columns() -> None:
             "binding_payload": "ALTER TABLE feishu_bots ADD COLUMN binding_payload TEXT NOT NULL DEFAULT ''",
             "binding_expires_at": "ALTER TABLE feishu_bots ADD COLUMN binding_expires_at DATETIME",
             "user_access_token_encrypted": "ALTER TABLE feishu_bots ADD COLUMN user_access_token_encrypted TEXT NOT NULL DEFAULT ''",
+            "user_refresh_token_encrypted": "ALTER TABLE feishu_bots ADD COLUMN user_refresh_token_encrypted TEXT NOT NULL DEFAULT ''",
+            "user_access_token_expires_at": "ALTER TABLE feishu_bots ADD COLUMN user_access_token_expires_at DATETIME",
+            "user_refresh_token_expires_at": "ALTER TABLE feishu_bots ADD COLUMN user_refresh_token_expires_at DATETIME",
+            "user_token_scope": "ALTER TABLE feishu_bots ADD COLUMN user_token_scope TEXT NOT NULL DEFAULT ''",
+            "user_authorization_status": "ALTER TABLE feishu_bots ADD COLUMN user_authorization_status VARCHAR(20) NOT NULL DEFAULT 'not_authorized'",
+            "user_authorization_detail": "ALTER TABLE feishu_bots ADD COLUMN user_authorization_detail VARCHAR(500) NOT NULL DEFAULT ''",
         },
     }
     with engine.begin() as connection:
@@ -109,7 +116,14 @@ def startup() -> None:
     app.state.runtime = VeadkRuntime(settings)
     app.state.feishu_long_connections = FeishuLongConnectionManager(app.state.event_bus)
     app.state.feishu_registrations = FeishuRegistrationManager()
+    app.state.feishu_user_authorizations = FeishuUserAuthorizationManager()
     with factory() as db:
+        interrupted_authorizations = db.scalars(select(FeishuBot).where(FeishuBot.user_authorization_status == "authorizing")).all()
+        for bot in interrupted_authorizations:
+            bot.user_authorization_status = "authorized" if bot.user_access_token_encrypted else "not_authorized"
+            bot.user_authorization_detail = "服务重启中断了授权，请重新发起" if not bot.user_access_token_encrypted else ""
+        if interrupted_authorizations:
+            db.commit()
         long_connection_ids = db.scalars(select(FeishuBot.id).where(FeishuBot.mode == "long_connection")).all()
     app.state.feishu_long_connections.start_all(long_connection_ids)
 
@@ -122,6 +136,9 @@ def shutdown() -> None:
     registrations = getattr(app.state, "feishu_registrations", None)
     if registrations is not None:
         registrations.cancel_all()
+    user_authorizations = getattr(app.state, "feishu_user_authorizations", None)
+    if user_authorizations is not None:
+        user_authorizations.cancel_all()
 
 
 @app.middleware("http")

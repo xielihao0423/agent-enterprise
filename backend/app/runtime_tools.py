@@ -15,7 +15,7 @@ from sqlalchemy import select
 from app.config import Settings, effective_skill_scan_roots
 from app.database import get_session_factory
 from app.models import AgentSkillBinding, FeishuBot, Skill
-from app.security import decrypt_secret
+from app.feishu_user_authorization import FeishuUserTokenError, resolve_user_access_token
 from app.utils import record_audit
 
 _MAX_SKILL_BYTES = 2 * 1024 * 1024
@@ -120,7 +120,7 @@ class PlatformRuntimeTools:
             })
         return output
 
-    def _lark_cli_environment(self) -> dict[str, str]:
+    def _lark_cli_environment(self, require_user_token: bool = False) -> dict[str, str]:
         """Resolve the current Agent's Feishu credentials at invocation time."""
         with get_session_factory()() as db:
             bot = db.scalar(
@@ -135,8 +135,14 @@ class PlatformRuntimeTools:
                 "LARKSUITE_CLI_APP_ID": bot.app_id,
                 "LARKSUITE_CLI_BRAND": "feishu",
             }
-            if bot.user_access_token_encrypted:
-                env["LARKSUITE_CLI_USER_ACCESS_TOKEN"] = decrypt_secret(bot.user_access_token_encrypted, self.settings.encryption_key)
+            try:
+                user_access_token = resolve_user_access_token(db, bot, self.settings)
+            except FeishuUserTokenError:
+                if require_user_token:
+                    raise
+                user_access_token = ""
+            if user_access_token:
+                env["LARKSUITE_CLI_USER_ACCESS_TOKEN"] = user_access_token
             return env
 
     def run_shell(self, command: str, timeout_seconds: int = 120) -> dict[str, Any]:
@@ -161,7 +167,10 @@ class PlatformRuntimeTools:
 
             workspace = Path(self.settings.upload_dir).expanduser().resolve() / "runtime" / "sessions" / str(self.session_id)
             workspace.mkdir(parents=True, exist_ok=True)
-            lark_env = self._lark_cli_environment()
+            try:
+                lark_env = self._lark_cli_environment(require_user_token="lark-cli" in command_text)
+            except FeishuUserTokenError as exc:
+                return {"success": False, "error": {"code": exc.code, "message": str(exc)}}
             env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "LANG": "C.UTF-8", "HOME": str(workspace), "PWD": str(workspace), **lark_env}
             process = subprocess.Popen(
                 command_text,

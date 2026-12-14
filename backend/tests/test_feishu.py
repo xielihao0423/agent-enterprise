@@ -383,32 +383,3 @@ def test_ws_inmemory_dedup_drops_redelivered_om_id(client: TestClient, admin_hea
         time.sleep(0.02)
 
     assert sorted(processed) == ["om_other", "om_repeat"]
-
-
-def test_bot_user_access_token_is_encrypted_and_can_be_cleared(client: TestClient, admin_headers):
-    from app.config import get_settings
-    from app.database import get_session_factory
-    from app.models import FeishuBot
-    from app.security import decrypt_secret
-
-    response = client.post(
-        "/api/feishu-bots",
-        headers=admin_headers,
-        json={"name": "Token Bot", "mode": "long_connection", "user_access_token": "user-token-test"},
-    )
-    assert response.status_code == 201
-    bot = response.json()
-    assert bot["has_user_access_token"] is True
-    assert "user-token-test" not in json.dumps(bot)
-    with get_session_factory()() as db:
-        stored = db.get(FeishuBot, bot["id"])
-        assert stored.user_access_token_encrypted != "user-token-test"
-        assert decrypt_secret(stored.user_access_token_encrypted, get_settings().encryption_key) == "user-token-test"
-
-    renamed = client.put(f"/api/feishu-bots/{bot['id']}", headers=admin_headers, json={"name": "Renamed Token Bot"})
-    assert renamed.status_code == 200
-    assert renamed.json()["has_user_access_token"] is True
-
-    updated = client.put(f"/api/feishu-bots/{bot['id']}", headers=admin_headers, json={"user_access_token": ""})
-    assert updated.status_code == 200
-    assert updated.json()["has_user_access_token"] is False

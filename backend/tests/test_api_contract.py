@@ -36,3 +36,8 @@ def test_openapi_contains_audit_endpoints(client: TestClient):
     paths = client.get("/api/openapi.json").json()["paths"]
     for path in ["/api/audit/logs", "/api/audit/token-usage", "/api/audit/errors", "/api/audit/request-logs", "/api/audit/traces"]:
         assert path in paths
+
+
+def test_openapi_contains_feishu_user_authorization(client: TestClient):
+    paths = client.get("/api/openapi.json").json()["paths"]
+    assert "/api/feishu-bots/{bot_id}/user-authorization" in paths
