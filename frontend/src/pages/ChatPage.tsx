@@ -315,6 +315,25 @@ export default function ChatPage() {
   });
   const tracesByMessage = new Map(traces.map((trace) => [trace.message_id, trace]));
 
+  function renderLiveEvent(live: Record<string, unknown>, index: number) {
+    return live.type === 'thought' ? (
+      <div key={`live-thought-${index}`} className="rounded-xl border border-violet/15 bg-violetBg/35 px-4 py-3 text-xs text-violet">
+        <strong className="block">思考过程</strong>
+        <p className="mt-1 whitespace-pre-wrap break-words text-ink600">{String(live.content ?? '')}</p>
+      </div>
+    ) : (
+      <div key={`live-tool-${index}`} className="rounded-xl border border-lineSoft bg-white px-4 py-3 text-xs">
+        <div className="flex flex-wrap items-center gap-2">
+          <strong className="font-mono text-ink">{String(live.tool_name ?? 'tool')}</strong>
+          {live.status ? <StatusPill status={String(live.status)} /> : null}
+          {live.duration_ms != null ? <span className="text-[10px] text-muted">{Number(live.duration_ms)}ms</span> : null}
+        </div>
+        {live.input != null ? <pre className="mt-2 max-h-32 overflow-auto rounded bg-slate-950 p-2 font-mono text-[10px] text-slate-100">{JSON.stringify(live.input, null, 2)}</pre> : null}
+        {live.output != null ? <pre className="mt-2 max-h-32 overflow-auto rounded bg-slate-950 p-2 font-mono text-[10px] text-slate-100">{JSON.stringify(live.output, null, 2)}</pre> : null}
+      </div>
+    );
+  }
+
   return (
     <div className="grid h-[calc(100vh-56px)] min-h-[620px] grid-cols-1 overflow-hidden lg:grid-cols-[310px_minmax(0,1fr)]">
       <aside className="flex min-h-0 flex-col border-r border-line bg-white">
@@ -429,22 +448,7 @@ export default function ChatPage() {
                         {trace ? <div className="flex flex-wrap items-center gap-2 text-[10px] text-muted"><span className="inline-flex items-center gap-1 font-mono"><Hash size={11} />{trace.trace_key || `trace_${trace.id}`}</span><StatusPill status={trace.status} /><span>{trace.duration_ms}ms</span><span>{trace.tool_calls.length} 个工具调用</span></div> : null}
                         {trace && !isRunningDraft ? <TraceTimeline trace={trace} /> : null}
                         {trace?.error ? <p className="rounded-lg border border-danger/20 bg-dangerBg px-3 py-2 text-xs text-danger">{trace.error}</p> : null}
-                        {isRunningDraft ? liveEvents.map((live, liveIndex) => live.type === 'thought' ? (
-                          <div key={`live-thought-${liveIndex}`} className="rounded-xl border border-violet/15 bg-violetBg/35 px-4 py-3 text-xs text-violet">
-                            <strong className="block">思考过程</strong>
-                            <p className="mt-1 whitespace-pre-wrap break-words text-ink600">{String(live.content ?? '')}</p>
-                          </div>
-                        ) : (
-                          <div key={`live-tool-${liveIndex}`} className="rounded-xl border border-lineSoft bg-white px-4 py-3 text-xs">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <strong className="font-mono text-ink">{String(live.tool_name ?? 'tool')}</strong>
-                              {live.status ? <StatusPill status={String(live.status)} /> : null}
-                              {live.duration_ms != null ? <span className="text-[10px] text-muted">{Number(live.duration_ms)}ms</span> : null}
-                            </div>
-                            {live.input != null ? <pre className="mt-2 max-h-32 overflow-auto rounded bg-slate-950 p-2 font-mono text-[10px] text-slate-100">{JSON.stringify(live.input, null, 2)}</pre> : null}
-                            {live.output != null ? <pre className="mt-2 max-h-32 overflow-auto rounded bg-slate-950 p-2 font-mono text-[10px] text-slate-100">{JSON.stringify(live.output, null, 2)}</pre> : null}
-                          </div>
-                        )) : null}
+                        {isRunningDraft ? liveEvents.map((live, liveIndex) => renderLiveEvent(live, liveIndex)) : null}
                         <div className="w-fit max-w-[85%] overflow-hidden rounded-2xl rounded-tl-sm border border-lineSoft bg-white px-4 py-3 text-ink shadow-sm">
                           <div className="mb-1.5 flex items-center gap-2 text-[10px] text-muted"><strong>{current.agent_name || 'Agent'}</strong><span>{new Date(message.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>{['error', 'interrupted'].includes(message.status) ? <StatusPill status={message.status} /> : null}</div>
                           <div className="whitespace-pre-wrap text-[13px] leading-6 break-words [overflow-wrap:anywhere] [&_p]:my-1.5 [&_p]:break-words [&_a]:break-all [&_pre]:max-w-full [&_pre]:overflow-auto [&_pre]:rounded-lg [&_pre]:bg-slate-950 [&_pre]:p-3 [&_pre]:text-[11px] [&_pre]:text-slate-100"><ReactMarkdown>{message.content || (message.status === 'draft' ? '正在生成回复…' : '')}</ReactMarkdown>{message.status === 'draft' && message.content ? <span className="ml-0.5 inline-block animate-pulse text-brand">▍</span> : null}</div>
@@ -455,8 +459,11 @@ export default function ChatPage() {
                   );
                 })}
                 {runningMessageId && !messages.some((item) => item.message_id === runningMessageId) ? (
-                  <div className="ml-11 flex items-center gap-3 rounded-xl border border-info/20 bg-infoBg px-4 py-3 text-xs text-info">
-                    <LoaderCircle size={16} className="animate-spin" /><div><strong>正在思考…</strong></div>
+                  <div className="ml-11 grid gap-2">
+                    <div className="flex items-center gap-3 rounded-xl border border-info/20 bg-infoBg px-4 py-3 text-xs text-info">
+                      <LoaderCircle size={16} className="animate-spin" /><div><strong>正在思考…</strong></div>
+                    </div>
+                    {liveEvents.map((live, index) => renderLiveEvent(live, index))}
                   </div>
                 ) : null}
                 {!messages.length && !runningMessageId ? (
