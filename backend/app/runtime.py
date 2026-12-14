@@ -233,6 +233,7 @@ class VeadkRuntime:
             last_closed_thought = ""
             current_text = ""
             text_seq = None
+            last_closed_text = ""
             last_tool_count = 0
 
             def close_thought_segment() -> None:
@@ -255,8 +256,9 @@ class VeadkRuntime:
                 thought_at = None
 
             def close_text_segment() -> None:
-                nonlocal current_text, text_seq
+                nonlocal current_text, text_seq, last_closed_text
                 if current_text and text_seq is not None:
+                    last_closed_text = current_text
                     runtime_events.append({
                         "type": "text_segment",
                         "message_id": request.message_id,
@@ -321,24 +323,29 @@ class VeadkRuntime:
 
                 text = _event_text(event)
                 if text:
+                    # Late-arriving final aggregate after close_text_segment(): skip it.
+                    if not current_text and text == last_closed_text:
+                        text = ""
+                if text:
                     # Text output ends the current thinking segment.
                     close_thought_segment()
                     if not stream_started and on_event:
                         on_event({"type": "stream_start", "message_id": request.message_id, "role": "assistant"})
                         stream_started = True
-                    if text.startswith(all_text) and len(text) > len(all_text):
-                        delta = text[len(all_text):]
-                        all_text = text
-                    elif text != all_text:
+                    # Compare against current_text (this segment), not all_text (cross-segment).
+                    if text.startswith(current_text) and len(text) > len(current_text):
+                        delta = text[len(current_text):]
+                        current_text = text
+                    elif text != current_text:
                         delta = text
-                        all_text += text
+                        current_text += text
                     else:
                         delta = ""
+                    all_text += delta
                     final_output = all_text
                     if delta:
                         if text_seq is None:
                             text_seq = platform_tools.next_sequence()
-                        current_text += delta
                     if on_event and delta:
                         on_event({"type": "delta", "message_id": request.message_id, "content": delta, "status": "draft", "role": "assistant"})
 
