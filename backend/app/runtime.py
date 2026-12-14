@@ -286,12 +286,12 @@ class VeadkRuntime:
 
                 thought = _event_thought(event)
                 if thought:
-                    # A late-arriving final aggregate after close_thought_segment() would
-                    # re-send the entire previous segment as a "new" thought. Skip it.
                     if not current_thought and thought == last_closed_thought:
+                        # Late duplicate aggregate: swallow it and do NOT close the text segment.
                         thought = ""
-                    # New thought means prior text is a completed segment.
-                    close_text_segment()
+                    else:
+                        # Only a genuine new thought ends the previous text segment.
+                        close_text_segment()
                 if thought:
                     if thought_seq is None:
                         thought_seq = platform_tools.next_sequence()
