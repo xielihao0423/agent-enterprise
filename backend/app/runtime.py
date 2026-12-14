@@ -231,6 +231,8 @@ class VeadkRuntime:
             thought_seq = None
             thought_at = None
             last_closed_thought = ""
+            current_text = ""
+            text_seq = None
             last_tool_count = 0
 
             def close_thought_segment() -> None:
@@ -252,6 +254,19 @@ class VeadkRuntime:
                 thought_seq = None
                 thought_at = None
 
+            def close_text_segment() -> None:
+                nonlocal current_text, text_seq
+                if current_text and text_seq is not None:
+                    runtime_events.append({
+                        "type": "text_segment",
+                        "message_id": request.message_id,
+                        "content": current_text,
+                        "sequence": text_seq,
+                        "at": time.time(),
+                    })
+                current_text = ""
+                text_seq = None
+
             async for event in runner.run_async(
                 user_id=request.user_id,
                 session_id=str(request.session_id),
@@ -261,9 +276,10 @@ class VeadkRuntime:
                 if request.interrupt_event is not None and request.interrupt_event.is_set():
                     raise RuntimeInterrupted()
 
-                # A tool call splits the reasoning into separate thought segments.
+                # A tool call splits both reasoning and text into separate segments.
                 if len(platform_tools.records) > last_tool_count:
                     close_thought_segment()
+                    close_text_segment()
                     last_tool_count = len(platform_tools.records)
 
                 thought = _event_thought(event)
@@ -272,6 +288,8 @@ class VeadkRuntime:
                     # re-send the entire previous segment as a "new" thought. Skip it.
                     if not current_thought and thought == last_closed_thought:
                         thought = ""
+                    # New thought means prior text is a completed segment.
+                    close_text_segment()
                 if thought:
                     if thought_seq is None:
                         thought_seq = platform_tools.next_sequence()
@@ -317,10 +335,15 @@ class VeadkRuntime:
                     else:
                         delta = ""
                     final_output = all_text
+                    if delta:
+                        if text_seq is None:
+                            text_seq = platform_tools.next_sequence()
+                        current_text += delta
                     if on_event and delta:
                         on_event({"type": "delta", "message_id": request.message_id, "content": delta, "status": "draft", "role": "assistant"})
 
             close_thought_segment()
+            close_text_segment()
             return final_output, usage
 
         try:
