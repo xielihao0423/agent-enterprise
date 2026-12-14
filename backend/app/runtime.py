@@ -230,11 +230,13 @@ class VeadkRuntime:
             current_thought = ""
             thought_seq = None
             thought_at = None
+            last_closed_thought = ""
             last_tool_count = 0
 
             def close_thought_segment() -> None:
-                nonlocal current_thought, thought_seq, thought_at
+                nonlocal current_thought, thought_seq, thought_at, last_closed_thought
                 if current_thought and thought_seq is not None:
+                    last_closed_thought = current_thought
                     # Skip the final aggregate if it duplicates the last emitted thought.
                     last_thought = next((e for e in reversed(runtime_events) if e.get("type") == "thought"), None)
                     is_duplicate = last_thought is not None and last_thought.get("content") == current_thought
@@ -265,6 +267,11 @@ class VeadkRuntime:
                     last_tool_count = len(platform_tools.records)
 
                 thought = _event_thought(event)
+                if thought:
+                    # A late-arriving final aggregate after close_thought_segment() would
+                    # re-send the entire previous segment as a "new" thought. Skip it.
+                    if not current_thought and thought == last_closed_thought:
+                        thought = ""
                 if thought:
                     if thought_seq is None:
                         thought_seq = platform_tools.next_sequence()
