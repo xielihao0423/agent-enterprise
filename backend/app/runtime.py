@@ -350,7 +350,8 @@ class VeadkRuntime:
                         on_event({"type": "delta", "message_id": request.message_id, "content": delta, "status": "draft", "role": "assistant"})
 
             close_thought_segment()
-            close_text_segment()
+            # The final text segment is the final_output (shown in the message bubble).
+            # Don't add it to runtime_events to avoid duplication in the timeline.
             return final_output, usage
 
         try:
